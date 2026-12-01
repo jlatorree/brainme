@@ -268,6 +268,21 @@ class Proyecto(Base):
         self.assertIn("admite 35 personas en la sala azul", salida)
         self.assertNotIn("sala azul.\n", self.brain("leer", "aforo-del-taller"))  # sin --original, solo la ruta
 
+    def test_texto_de_la_plantilla(self):
+        plantilla = self.leer(os.path.join(os.path.dirname(SCRIPT), "..", "templates", "note.md"))
+        a_medias = plantilla.replace("<conocimiento | decision | pregunta>", "conocimiento").replace(
+            "<AAAA-MM-DD>", HOY).replace("<la idea en una o dos frases>", "Algo.") + "Ver [[aforo-del-taller]].\n"
+        self.escribir("01_knowledge/a-medias.md", a_medias, viejo=False)
+        self.escribir("01_knowledge/con-signos.md", nota("conocimiento", "Mide <3 metros> de alto.",
+                                                          "Ver [[aforo-del-taller]]. Escribe a <ana@correo.pe>.",
+                                                          autor='"Ana P."'), viejo=False)
+        salida = self.brain("comprueba")
+        self.assertIn("Con texto de la plantilla sin llenar ni borrar (2): [[a-medias]], [[con-signos]]", salida)
+        self.escribir("01_knowledge/con-signos.md", nota("conocimiento", "Mide 3 metros de alto.",
+                                                          "Ver [[aforo-del-taller]]. Escribe a <ana@correo.pe>.",
+                                                          autor='"Ana P."'), viejo=False)
+        self.assertIn("(1): [[a-medias]]", self.brain("comprueba"))  # el <...> del cuerpo no es plantilla
+
     def test_tablero_largo(self):
         self.escribir("tablero.md", "---\nactualizado: 2026-01-01\n---\n\n" + "".join("- paso %d\n" % i for i in range(45)))
         self.assertIn("El tablero tiene 45 líneas (máximo 40)", self.brain("comprueba", "--todo"))
@@ -404,8 +419,8 @@ class Ordenar(Base):
         self.assertEqual({k: v for k, v in despues.items() if not k.startswith(".brainme")}, antes)
 
     def test_mover_corrige_enlaces_y_deshacer_los_devuelve(self):
-        self.assertIn("Respaldo creado", self.brain("ordenar", "respaldo"))
         salida = self.plan(self.PLAN)
+        self.assertIn("Respaldo creado: .brainme/respaldos/", salida)  # mover respalda solo
         self.assertIn("Archivos movidos: 6", salida)
         self.assertIn("Enlaces rotos: 0 antes, 0 después", salida)
         kickoff = self.leer("00_inbox/2024-05-02 Kickoff.md")
@@ -435,10 +450,14 @@ class Ordenar(Base):
         self.assertIn("Varios archivos irían a 00_inbox/x.md", salida)
         self.assertIn("No existe: no-existe.md", salida)
         self.assertIn("Destino no permitido", salida)
+        self.assertFalse(os.path.exists(os.path.join(self.raiz, ".brainme", "respaldos")))  # sin plan válido, sin respaldo
         self.assertEqual({k: v for k, v in self.huellas().items() if not k.startswith(".brainme")}, antes)
 
     def test_wikilinks(self):
-        self.assertIn("convertidos a wikilinks: 1", self.brain("ordenar", "wikilinks"))
+        salida = self.brain("ordenar", "wikilinks")
+        self.assertIn("Respaldo creado", salida)
+        self.assertIn("convertidos a wikilinks: 1", salida)
+        self.assertNotIn("Respaldo creado", self.brain("ordenar", "wikilinks"))  # sin cambios, sin respaldo
         self.assertIn("[[Cliente A/ideas|notas]]", self.leer("Reuniones/2024-05-02 Kickoff.md"))
 
     def test_resumenes(self):

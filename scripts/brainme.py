@@ -31,7 +31,7 @@ import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 
-VERSION = "4.2.0"
+VERSION = "4.2.1"
 
 CARPETAS = ["00_inbox", "01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports"]
 CARPETAS_NOTAS = ("01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports")
@@ -536,14 +536,34 @@ def palabras_nombre(rel, prefijo):
     return {w for w in re.split(r"[-_ ]+", plano(n)) if len(w) > 2 and w not in VACIAS | {"decision", "pregunta", "nota"}}
 
 
+def lineas_de_plantilla():
+    """Las líneas de templates/note.md que una nota terminada ya no tiene: los comentarios y
+    las que llevan un <...> por llenar."""
+    salida, en_fm = set(), False
+    for i, linea in enumerate((leer_texto(os.path.join(PLANTILLAS, "note.md")) or "").split("\n")):
+        if linea.strip() == "---":
+            en_fm = i == 0
+            continue
+        if RE_PLACEHOLDER.search(linea) or linea.lstrip().startswith("<!--") or (en_fm and linea.startswith("#")):
+            salida.add(linea.strip())
+    return salida
+
+
+def con_plantilla(texto, fm, plantilla):
+    """La nota conserva texto de la plantilla: una línea suya, o un campo con <...> por llenar."""
+    if any(v and RE_PLACEHOLDER.search(v) for v in fm.values()):
+        return True
+    return any(linea.strip() in plantilla for linea in sin_codigo(texto).split("\n") if linea.strip())
+
+
 def revisar(p, notas, hoy=False):
     """{problema: [notas]} según las reglas de una nota: resumen, al menos un enlace a otra nota,
     ningún enlace roto y, en un proyecto de una carpeta multiproyecto, su prefijo. Una decisión
     tomada dice quién la tomó y una pregunta abierta, su prioridad. Lo escrito hoy (hoy=True)
     dice además quién lo escribió: de lo escrito antes a mano no siempre se sabe."""
     malas = {"sin resumen": [], "sueltas": [], "con enlaces rotos": [], "sin el prefijo": [], "sin autor": [],
-             "sin decidido_por": [], "sin prioridad": [], "reemplazo sin cerrar": []}
-    rotos, reemplazos = {}, p.reemplazos()
+             "sin decidido_por": [], "sin prioridad": [], "reemplazo sin cerrar": [], "con plantilla": []}
+    rotos, reemplazos, plantilla = {}, p.reemplazos(), lineas_de_plantilla()
     for r in notas:
         texto = p.texto(r)
         fm = leer_fm(texto)
@@ -558,6 +578,8 @@ def revisar(p, notas, hoy=False):
             malas["sueltas"].append(r)
         if archivada(r):
             continue
+        if con_plantilla(texto, fm, plantilla):
+            malas["con plantilla"].append(r)
         if p.prefijo and not nombre_nota(r).lower().startswith(p.prefijo.lower()):
             malas["sin el prefijo"].append(r)
         if hoy and not valor(fm, "autor"):
@@ -584,6 +606,7 @@ def problemas_de(p, notas, tope=20, hoy=False):
     lineas = []
     textos = {"sin resumen": "Sin resumen", "sueltas": "Sin enlace a otra nota",
               "con enlaces rotos": "Con enlaces rotos", "sin el prefijo": "Sin el prefijo %s" % p.prefijo,
+              "con plantilla": "Con texto de la plantilla sin llenar ni borrar",
               "sin autor": "Sin autor (brainme autor)", "sin decidido_por": "Decisiones sin decidido_por",
               "sin prioridad": "Preguntas abiertas sin prioridad",
               "reemplazo sin cerrar": "Decisiones reemplazadas que no dicen estado: revertida"}

@@ -1,6 +1,6 @@
 # brainme
 
-Un skill de Claude Code que convierte cada proyecto en un **segundo cerebro**: una
+Un skill para agentes de IA que convierte cada proyecto en un **segundo cerebro**: una
 carpeta de notas markdown conectadas entre sí, que puedes abrir en Obsidian. Le sueltas
 apuntes, actas y documentos, y después le preguntas qué sabe, qué decidiste y qué falta.
 
@@ -13,7 +13,7 @@ apuntes, actas y documentos, y después le preguntas qué sabe, qué decidiste y
   dice quién la tomó y cuál reemplaza; cada pregunta, su prioridad y quién puede responderla.
 - **Tablero:** el objetivo, el plan y los próximos pasos. Se carga en cada sesión.
 - **Bitácora:** qué se hizo en cada sesión, quién y qué sigue.
-- **Tú no programas:** Claude corre los comandos y te cuenta en simple qué hizo.
+- **Tú no programas:** el agente corre los comandos y te cuenta en simple qué hizo.
 
 Con el **modo multiproyecto**, varios proyectos comparten un contexto general y sus
 reglas.
@@ -34,27 +34,20 @@ reglas.
 
 ## Requisitos
 
-- Mac con Claude Code.
+- Mac con un agente de IA que lea skills (carpetas con `SKILL.md`) y pueda correr comandos
+  en tu computador.
 - Python 3, que viene con las herramientas de línea de comandos de Apple. Si faltan,
   brainme abre el instalador de macOS y tú aceptas. No hay que instalar nada más.
 - Opcional: [Obsidian](https://obsidian.md), para ver y editar las notas.
 
 ## Instalación
 
-En el **chat** de Claude Code (no en la terminal):
-
-    /plugin marketplace add jlatorree/brainme
-    /plugin install brainme@brainme
-
-Luego **abre una sesión nueva**: el plugin recién instalado aparece como skill desde ahí.
+Instala esta carpeta como skill en tu agente, desde el repositorio `jlatorree/brainme` o
+copiándola en su carpeta de skills. Luego abre una sesión nueva para que el agente lo vea.
 
 ## Actualizar
 
-Activa el auto-update una vez: `/plugin` → **Marketplaces** → **brainme**. O a mano:
-
-    /plugin marketplace update brainme
-    /plugin update brainme@brainme
-    /reload-plugins
+Vuelve a instalarlo desde el repositorio, o reemplaza la carpeta por la versión nueva.
 
 ## La estructura
 
@@ -65,7 +58,7 @@ Activa el auto-update una vez: `/plugin` → **Marketplaces** → **brainme**. O
 03_open_questions/   una pregunta por archivo (archive/: las resueltas)
 04_sources/          originales con valor propio: contratos, PDFs, Excel
 05_exports/          entregables
-CLAUDE.md            hace que cada sesión arranque con brainme
+CLAUDE.md            instrucciones del proyecto: hacen que cada sesión arranque con brainme
 tablero.md           lo vigente: objetivo, plan y próximos pasos
 bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 .brainme/            originales ya procesados (oculto)
@@ -77,7 +70,7 @@ bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 | --- | --- |
 | `SKILL.md` | El skill: flujos y cómo se escriben las notas. |
 | `references/` | Configurar, inbox, jardín, ordenar, handoff, multiproyecto y redacción. |
-| `templates/` | Nota, tablero y `CLAUDE.md` de proyecto y de carpeta multiproyecto. |
+| `templates/` | Nota, tablero e instrucciones de proyecto (`CLAUDE.md`) y de carpeta multiproyecto. |
 | `scripts/brainme.py` | Once comandos: estado, buscar, leer, inbox, procesado, comprueba, jardín, bitácora, autor, crear y ordenar. Python 3, sin dependencias. Lee el proyecto y no mueve ni reescribe notas. |
 | `scripts/ordenar.py` | Lo único que mueve archivos o les escribe: ordena una carpeta con avance previo según un plan aprobado, corrige los enlaces, permite deshacer y pone los resúmenes que faltan. |
 | `agents/lector.md` | Ayudante que lee documentos largos. |
@@ -85,4 +78,4 @@ bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 | `commands/handoff.md` | El comando `/brainme:handoff`. |
 | `tests/` | Pruebas del script, sin gastar tokens: `python3 -m unittest discover tests`. |
 | `evals/` | Un proyecto de prueba con 10 preguntas de respuesta conocida, para comparar versiones. |
-| `.claude-plugin/` | Manifiestos del plugin y del marketplace. |
+| `.claude-plugin/` | Manifiestos para instalarlo como plugin. |

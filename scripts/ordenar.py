@@ -3,8 +3,8 @@ romper los enlaces de Obsidian. Es lo único de brainme que mueve archivos (con 
 usuario aprobó, después de un respaldo y con deshacer) o les agrega resúmenes que faltan.
 
   inventario   lo que hay y qué falta ordenar -> .brainme/inventario.json (con --tabla, una línea por archivo)
-  respaldo     zip de todo el proyecto -> .brainme/respaldos/
-  mover        ejecuta un plan (--plan .brainme/plan-orden.json) y corrige cada enlace que apunta a lo movido
+  respaldo     zip de todo el proyecto -> .brainme/respaldos/ (mover y wikilinks lo hacen solos)
+  mover        respalda, ejecuta un plan (--plan .brainme/plan-orden.json) y corrige cada enlace que apunta a lo movido
   deshacer     revierte el último orden (o el de --registro)
   wikilinks    convierte los links markdown internos entre notas en wikilinks
   resumenes    reparte en lotes las notas sin resumen, para el ayudante de resúmenes; con
@@ -506,7 +506,12 @@ def cmd_inventario(args):
 
 
 def cmd_respaldo(args):
-    raiz = os.path.abspath(args.raiz)
+    hacer_respaldo(os.path.abspath(args.raiz))
+
+
+def hacer_respaldo(raiz):
+    """Zip de todo el proyecto en .brainme/respaldos/. Lo hacen solos mover y wikilinks antes de
+    cambiar nada."""
     carpeta = os.path.join(raiz, ".brainme", "respaldos")
     os.makedirs(carpeta, exist_ok=True)
     destino = os.path.join(carpeta, "respaldo-%s.zip" % ahora())
@@ -698,7 +703,9 @@ def ejecutar_movimientos(raiz, movimientos, comun=None, etiqueta="orden"):
             if n_camb:
                 pendientes[rel] = (json.dumps(datos, ensure_ascii=False, indent="\t"), crlf, n_camb)
 
-    # 3) Mover archivos
+    # 3) Respaldo, ya con el plan validado, y mover archivos
+    if etiqueta == "orden":
+        hacer_respaldo(raiz)
     hechos = []
     for real, a in mapa.items():
         origen = os.path.join(raiz, real)
@@ -825,7 +832,7 @@ def cmd_a_wikilinks(args):
     links externos no se tocan."""
     raiz = os.path.abspath(args.raiz)
     layout = Layout(raiz, buscar_vault(raiz), listar_archivos(raiz))
-    total, archivos = 0, 0
+    total, archivos, respaldado = 0, 0, False
     for rel in layout.rels:
         if not rel.lower().endswith(".md") or estado_de(rel) == "se_queda":
             continue
@@ -859,12 +866,13 @@ def cmd_a_wikilinks(args):
 
         nuevo = transformar_enlaces(texto, lambda m, n: None, fm_)
         if nuevo != texto:
+            if not respaldado:
+                hacer_respaldo(raiz)
+                respaldado = True
             escribir_texto(ruta, nuevo, crlf)
             total += cambios[0]
             archivos += 1
     print("Links markdown convertidos a wikilinks: %d (en %d notas)" % (total, archivos))
-    if total:
-        print("Respaldo previo: corre antes brainme ordenar respaldo si aún no lo hiciste.")
 
 # ------------------------------------------------------------------ resúmenes
 

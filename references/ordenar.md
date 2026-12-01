@@ -39,8 +39,7 @@ deja intactos los bloques de código. A una nota solo le agrega el frontmatter q
    - `docs/`, y `CLAUDE.md`, `README.md`, `tablero.md` y `bitacora.md` de la raíz, se quedan.
 3. **Plan con un solo OK:** muestra una tabla por destino (cuántos archivos y ejemplos), los
    dudosos y los renombres por nombre repetido. Es la única confirmación que pides para mover.
-4. **Respaldo:** `brainme ordenar respaldo` (un zip en `.brainme/respaldos/`).
-5. **Mover:** escribe el plan en `.brainme/plan-orden.json` y corre
+4. **Mover:** escribe el plan en `.brainme/plan-orden.json` y corre
    `brainme ordenar mover --plan .brainme/plan-orden.json`. Un `a` que termina en `/`
    conserva el nombre del archivo:
 
@@ -56,12 +55,13 @@ deja intactos los bloques de código. A una nota solo le agrega el frontmatter q
    ```
 
    Si el plan tiene un error (origen que no existe, destino ocupado, dos archivos al mismo
-   destino), `mover` no mueve nada y dice qué corregir. Al terminar borra las carpetas que
-   quedaron vacías y deja un registro en `.brainme/registros/`.
-6. **Wikilinks:** `brainme ordenar wikilinks` convierte los links markdown internos entre
+   destino), `mover` no mueve nada y dice qué corregir. Si el plan está bien, primero deja un
+   respaldo en `.brainme/respaldos/`; al terminar borra las carpetas que quedaron vacías y deja
+   un registro en `.brainme/registros/`.
+5. **Wikilinks:** `brainme ordenar wikilinks` convierte los links markdown internos entre
    notas en wikilinks. En Obsidian funcionan igual, y un wikilink no se rompe cuando la nota
    cambia de carpeta.
-7. **Completa las notas que quedaron en 01 a 05:** `brainme comprueba --todo` dice cuáles no
+6. **Completa las notas que quedaron en 01 a 05:** `brainme comprueba --todo` dice cuáles no
    tienen resumen, enlace a otra nota o los campos de su tipo.
    - **Resúmenes:** hasta 10, escríbelos tú con lo que dice cada nota (`brainme leer`). Más
      de 10: `brainme ordenar resumenes` los reparte en lotes, y lanzas un ayudante
@@ -70,9 +70,9 @@ deja intactos los bloques de código. A una nota solo le agrega el frontmatter q
      dice la idea, reescribe los de su lote.
    - **Campos:** si una tenía otro `tipo` (`idea`, `nota`), corrígelo. `autor`, solo si
      consta quién la escribió. Lo deducido va con `certeza: supuesto`.
-8. **Cuéntale en simple:** cuántos archivos ordenó y dónde, cuántos enlaces corrigió, qué
+7. **Cuéntale en simple:** cuántos archivos ordenó y dónde, cuántos enlaces corrigió, qué
    quedó en `00_inbox/` para procesar y qué dejó sin tocar. Ofrece procesar el inbox, por
    tandas si son muchos.
-9. **Deshacer:** si algo no le gusta, `brainme ordenar deshacer` devuelve cada archivo a su
+8. **Deshacer:** si algo no le gusta, `brainme ordenar deshacer` devuelve cada archivo a su
    lugar y vuelve a corregir los enlaces (el frontmatter agregado se conserva). Último
    recurso: el zip de `.brainme/respaldos/`.
