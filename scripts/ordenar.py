@@ -27,7 +27,7 @@ RAICES_ESTRUCTURA = set(ESTRUCTURA)
 # Nunca se recorren ni se mueven
 PROTEGIDAS = {".git", ".obsidian", ".trash", ".claude", ".brainme", "graphify-out", "node_modules", ".claude-plugin"}
 # Se quedan donde están: no son "por ordenar"
-SE_QUEDAN_RAIZ = {"claude.md", "readme.md", "agents.md", ".gitignore", ".graphifyignore", "bitacora.md", "tablero.md"}
+SE_QUEDAN_RAIZ = {"claude.md", "readme.md", "agents.md", "gemini.md", ".gitignore", ".graphifyignore", "bitacora.md", "tablero.md"}
 CARPETAS_QUE_SE_QUEDAN = {"docs", "proyectos"}
 IGNORAR_ARCHIVOS = {".ds_store", "icon\r", ".gitkeep"}
 CATEGORIAS = {
@@ -975,8 +975,8 @@ ACCIONES = {"inventario": cmd_inventario, "respaldo": cmd_respaldo, "mover": cmd
 
 def ejecutar(args):
     raiz = os.path.abspath(args.raiz)
-    texto, _ = leer_texto(os.path.join(raiz, "CLAUDE.md"))
-    if texto and RE_MULTI.search(texto):
+    textos = [leer_texto(os.path.join(raiz, n))[0] for n in ("AGENTS.md", "CLAUDE.md")]
+    if any(t and RE_MULTI.search(t) for t in textos):
         print("Esta es la raíz de una carpeta multiproyecto: ordena dentro de cada proyecto o del contexto general.")
         sys.exit(2)
     if args.accion == "mover" and not args.plan:

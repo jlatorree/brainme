@@ -2,7 +2,7 @@
 """brainme: la herramienta del skill. Lee el proyecto y escribe solo lo indispensable.
 
 Comandos (se corren desde la raíz del proyecto):
-  crear       carpetas, tablero y CLAUDE.md de un proyecto, o de una carpeta multiproyecto
+  crear       carpetas, tablero, AGENTS.md y CLAUDE.md de un proyecto, o de una carpeta multiproyecto
   autor       quién trabaja en este computador, para firmar la bitácora
   estado      para ponerse al día: inbox, preguntas, decisiones, tablero y última sesión
   buscar      notas que hablan de algo, sin importar tildes ni plurales
@@ -31,7 +31,7 @@ import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 
-VERSION = "4.2.1"
+VERSION = "5.0.0"
 
 CARPETAS = ["00_inbox", "01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports"]
 CARPETAS_NOTAS = ("01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports")
@@ -44,6 +44,9 @@ OFFICE = (".docx", ".xlsx", ".pptx")
 TEXTO = {".md", ".txt", ".vtt", ".srt", ".html", ".htm", ".csv", ".json", ".rtf", ".eml"}
 
 BITACORA, TABLERO = "bitacora.md", "tablero.md"
+# Las instrucciones del proyecto van en AGENTS.md, que leen Codex y Antigravity. CLAUDE.md solo lo
+# importa para Claude Code. Los proyectos de brainme 4 las tienen en CLAUDE.md: también se leen.
+AGENTS, CLAUDE = "AGENTS.md", "CLAUDE.md"
 PROCESADOS = os.path.join(".brainme", "inbox-procesado")
 JARDIN = os.path.join(".brainme", "jardin.json")  # {nota: huella de su texto al revisarla}
 MAX_TABLERO = 40  # líneas con texto
@@ -194,11 +197,16 @@ def prefijo_de(texto):
     return m.group(1) if m else ""
 
 
+def instrucciones(carpeta):
+    """Las instrucciones de una carpeta: AGENTS.md y, en proyectos de brainme 4, CLAUDE.md."""
+    return "\n".join(t for t in (leer_texto(os.path.join(carpeta, n)) for n in (AGENTS, CLAUDE)) if t)
+
+
 def buscar_multi(carpeta):
-    """(raíz, texto del CLAUDE.md) de la carpeta multiproyecto que contiene a carpeta, o (None, None)."""
+    """(raíz, texto de sus instrucciones) de la carpeta multiproyecto que contiene a carpeta, o (None, None)."""
     d = os.path.abspath(carpeta)
     while True:
-        texto = leer_texto(os.path.join(d, "CLAUDE.md"))
+        texto = instrucciones(d)
         if texto and RE_MULTI.search(texto):
             return d, texto
         padre = os.path.dirname(d)
@@ -213,7 +221,7 @@ class Proyecto:
 
     def __init__(self, raiz):
         self.raiz = os.path.abspath(raiz)
-        self.claude = leer_texto(os.path.join(self.raiz, "CLAUDE.md")) or ""
+        self.claude = instrucciones(self.raiz)
         self.archivos = listar(self.raiz)
         self.notas = [r for r in self.archivos if es_nota(r)]
         self.multi, self.texto_multi = buscar_multi(self.raiz)
@@ -341,16 +349,26 @@ def cmd_crear(args):
             sys.exit(2)
     for c in CARPETAS:
         os.makedirs(os.path.join(destino, c), exist_ok=True)
-    ruta = os.path.join(destino, "CLAUDE.md")
+    if pasar_a_agents(destino, RE_PROYECTO):
+        crear_tablero(destino)
+        print("Carpetas listas. %s ya tenía brainme: pasé su sección de CLAUDE.md a AGENTS.md, para que la lean "
+              "Codex y Antigravity; CLAUDE.md la importa." % nombre)
+        return
+    ruta = os.path.join(destino, AGENTS)
     actual = leer_texto(ruta)
     if actual and RE_PROYECTO.search(actual):
         crear_tablero(destino)
-        print("Carpetas listas. %s ya tenía CLAUDE.md con brainme: lo dejé como estaba." % nombre)
+        puente_claude(destino)
+        print("Carpetas listas. %s ya tenía AGENTS.md con brainme: lo dejé como estaba." % nombre)
         return
-    texto = plantilla("CLAUDE.md", {"<Nombre del proyecto>": nombre, "<nombre de la carpeta>": nombre,
-                                    "<AAAA-MM-DD>": hoy(), "<versión>": VERSION})
+    texto = plantilla(AGENTS, {"<Nombre del proyecto>": nombre, "<nombre de la carpeta>": nombre,
+                               "<AAAA-MM-DD>": hoy(), "<versión>": VERSION})
     if trata:
         texto = re.sub(r"<una o dos frases[^>]*>", lambda m: trata, texto)
+    if base:  # fuera de un repositorio git, Codex y Antigravity no leen las instrucciones de la carpeta de arriba
+        texto = texto.rstrip("\n") + ("\n\nEs parte de la carpeta multiproyecto `%s`: sus reglas comunes están en "
+                                      "`%s`. Si no las tienes cargadas, léelas al empezar.\n"
+                                      % (os.path.basename(base), os.path.join(os.path.relpath(base, destino), AGENTS)))
     if ficha:
         valores = {"Estado": "activo", "Prefijo de notas": "`%s`" % prefijo}
         texto = texto.rstrip("\n") + "\n\n## Proyecto\n\n" + "\n".join(
@@ -359,32 +377,66 @@ def cmd_crear(args):
         texto = actual.rstrip("\n") + "\n\n" + texto[texto.index("## brainme"):]
     escribir(ruta, texto)
     crear_tablero(destino)
-    print("Creé %s: carpetas, tablero.md y CLAUDE.md%s." % (
+    puente_claude(destino)
+    print("Creé %s: carpetas, tablero.md, AGENTS.md y CLAUDE.md%s." % (
         os.path.relpath(destino, base) if base else nombre, ", con su ficha y el prefijo " + prefijo if ficha else ""))
     if not trata:
-        print("Falta «De qué trata» en CLAUDE.md: pídeselo al usuario.")
+        print("Falta «De qué trata» en AGENTS.md: pídeselo al usuario.")
+
+
+def puente_claude(destino, tablero=True):
+    """CLAUDE.md, para Claude Code: importa AGENTS.md y, en un proyecto, el tablero. Si ya existe, conserva
+    lo que tiene y le agrega las líneas que falten."""
+    ruta = os.path.join(destino, CLAUDE)
+    actual = leer_texto(ruta) or ""
+    faltan = [l for l in ["@" + AGENTS] + (["@" + TABLERO] if tablero else [])
+              if not re.search(r"^%s[ \t]*$" % re.escape(l), actual, re.M)]
+    if faltan:
+        escribir(ruta, (actual.rstrip("\n") + "\n\n" if actual.strip() else "") + "\n".join(faltan) + "\n")
+
+
+def pasar_a_agents(destino, patron):
+    """Un proyecto de brainme 4 tiene su sección en CLAUDE.md: pasa a AGENTS.md (al final de lo que ya
+    tenga) y CLAUDE.md queda con lo del usuario y la línea que la importa. True si la pasó."""
+    viejo = leer_texto(os.path.join(destino, CLAUDE)) or ""
+    m = patron.search(viejo)
+    if not m or patron.search(leer_texto(os.path.join(destino, AGENTS)) or ""):
+        return False
+    seccion = re.sub(r"^Lo vigente del proyecto está en su tablero: @tablero\.md[ \t]*$",
+                     "Lo vigente del proyecto está en `tablero.md`: si no lo tienes cargado, léelo al empezar.",
+                     viejo[m.start():], flags=re.M)
+    actual = leer_texto(os.path.join(destino, AGENTS)) or ""
+    escribir(os.path.join(destino, AGENTS), (actual.rstrip("\n") + "\n\n" if actual.strip() else "") + seccion)
+    escribir(os.path.join(destino, CLAUDE), viejo[:m.start()].rstrip("\n") + "\n" if viejo[:m.start()].strip() else "")
+    puente_claude(destino, tablero=patron is RE_PROYECTO)
+    return True
 
 
 def crear_multi(raiz, trata, general):
     general = (general or "general").strip("/ ")
-    ruta = os.path.join(raiz, "CLAUDE.md")
+    if pasar_a_agents(raiz, RE_MULTI):
+        print("Esta carpeta ya era multiproyecto: pasé su sección de CLAUDE.md a AGENTS.md.")
+        return
+    ruta = os.path.join(raiz, AGENTS)
     actual = leer_texto(ruta)
     if actual and RE_MULTI.search(actual):
+        puente_claude(raiz, tablero=False)
         print("Esta carpeta ya es multiproyecto: la dejé como estaba.")
         return
-    if actual and RE_PROYECTO.search(actual):
+    if RE_PROYECTO.search(instrucciones(raiz)):
         print("Esta carpeta es un proyecto brainme. Una carpeta multiproyecto los agrupa desde la carpeta de arriba.")
         sys.exit(2)
     nombre = os.path.basename(raiz)
-    texto = plantilla("CLAUDE-multiproyecto.md", {"<Nombre de la carpeta multiproyecto>": nombre, "<nombre>": nombre,
+    texto = plantilla("AGENTS-multiproyecto.md", {"<Nombre de la carpeta multiproyecto>": nombre, "<nombre>": nombre,
                                                   "<general>": general, "<AAAA-MM-DD>": hoy(), "<versión>": VERSION})
     if trata:
         texto = texto.replace("<una o dos frases>", trata)
     if actual:
         texto = actual.rstrip("\n") + "\n\n" + texto[texto.index("## brainme"):]
     escribir(ruta, texto)
+    puente_claude(raiz, tablero=False)
     os.makedirs(os.path.join(raiz, PROYECTOS), exist_ok=True)
-    print("Creé la carpeta multiproyecto: CLAUDE.md y %s/." % PROYECTOS)
+    print("Creé la carpeta multiproyecto: AGENTS.md, CLAUDE.md y %s/." % PROYECTOS)
     args = argparse.Namespace(raiz=raiz, carpeta=general, trata="Lo que sirve a todos los proyectos", prefijo=None,
                               multiproyecto=False, general=None)
     cmd_crear(args)
@@ -436,7 +488,7 @@ def proximo_paso(raiz):
 
 def cmd_estado(args):
     raiz = os.path.abspath(args.raiz)
-    texto = leer_texto(os.path.join(raiz, "CLAUDE.md")) or ""
+    texto = instrucciones(raiz)
     if RE_MULTI.search(texto):
         panorama(raiz, texto)
         return
@@ -484,7 +536,7 @@ def panorama(raiz, texto):
     print("Carpeta multiproyecto: %s · contexto general: %s/" % (campo(texto, "Multiproyecto") or os.path.basename(raiz),
                                                                  general))
     g = os.path.join(raiz, general)
-    if general and RE_PROYECTO.search(leer_texto(os.path.join(g, "CLAUDE.md")) or ""):
+    if general and RE_PROYECTO.search(instrucciones(g)):
         print("Contexto general: " + resumen_proyecto(g))
     else:
         print("Contexto general: sin crear (brainme crear %s)" % general)
@@ -495,7 +547,7 @@ def panorama(raiz, texto):
             continue
         for h in sorted(os.listdir(os.path.join(carpeta, anio))):
             ruta = os.path.join(carpeta, anio, h)
-            ficha = leer_texto(os.path.join(ruta, "CLAUDE.md")) or ""
+            ficha = instrucciones(ruta)
             if not os.path.isdir(ruta) or not RE_PROYECTO.search(ficha):
                 continue
             estado = campo(ficha, "Estado") or "sin estado"
@@ -1225,7 +1277,7 @@ def cmd_bitacora(args):
         paso = proximo_paso(raiz)
         print("Tablero sin cambios hoy.%s Si lo hecho resuelve un paso o cambia el plan, actualízalo (y su fecha)."
               % (" Próximo paso: %s." % paso.rstrip(".") if paso else ""))
-    if RE_PROYECTO.search(leer_texto(os.path.join(raiz, "CLAUDE.md")) or ""):
+    if RE_PROYECTO.search(instrucciones(raiz)):
         p = Proyecto(raiz)
         lineas = problemas_de(p, de_hoy(p), hoy=True)
         if lineas:
@@ -1254,7 +1306,7 @@ def main():
     ap.add_argument("--version", action="version", version="brainme " + VERSION)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("crear", help="carpetas, tablero y CLAUDE.md")
+    s = sub.add_parser("crear", help="carpetas, tablero, AGENTS.md y CLAUDE.md")
     s.add_argument("carpeta", nargs="?", help="dentro de una carpeta multiproyecto, desde su raíz")
     s.add_argument("--trata", help="de qué trata, en una o dos frases")
     s.add_argument("--prefijo", help="prefijo de las notas de un proyecto de una carpeta multiproyecto")

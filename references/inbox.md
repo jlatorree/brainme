@@ -4,9 +4,9 @@
 puede volver a leer en él, o el informe dice por qué no dejó nada.
 
 1. `brainme inbox`: lo que hay y el `origen` de cada archivo. Cada uno marcado "al
-   lector" (largo, PDF, imagen) va al ayudante `brainme:lector`, todos a la vez. Si quedan
-   más de 3 archivos, repártelos en subagentes generales que leen y devuelven las notas
-   propuestas; las escribes tú, para que cada nota tenga un solo escritor.
+   lector" (largo, PDF, imagen) va al ayudante `lector`, todos a la vez. Si quedan más de 3
+   archivos y puedes lanzar subagentes, repártelos en subagentes que leen y devuelven las
+   notas propuestas; las escribes tú, para que cada nota tenga un solo escritor.
 2. Lee cada archivo (`brainme leer <archivo>`) y quédate con lo que cambia algo para el
    proyecto: datos, acuerdos, dudas.
 3. Cada idea va a su nota (flujo Guardar), con el `origen` que dio `brainme inbox`; si ya

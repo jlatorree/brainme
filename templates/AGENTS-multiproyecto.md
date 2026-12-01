@@ -2,7 +2,7 @@
 
 ## brainme · multiproyecto
 
-Carpeta multiproyecto gestionada con el skill **brainme** (invócalo al empezar cada sesión): un
+Carpeta multiproyecto gestionada con el skill **brainme** (úsalo al empezar cada sesión): un
 contexto general y un proyecto por carpeta en `proyectos/<año>/`.
 
 **Multiproyecto:** <nombre> · **De qué trata:** <una o dos frases> · **Contexto general:** `<general>/` · **Configurado con brainme:** <AAAA-MM-DD> · **Versión:** <versión>

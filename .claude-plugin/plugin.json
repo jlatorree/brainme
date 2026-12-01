@@ -1,13 +1,13 @@
 {
   "name": "brainme",
-  "version": "4.2.1",
+  "version": "5.0.0",
   "description": "Segundo cerebro de proyectos en notas markdown (ideal para Obsidian): procesa el inbox en notas conectadas, responde qué se sabe y qué se decidió con enlaces a sus notas, lleva un tablero con lo vigente y una bitácora de cada sesión, y hace handoff a una sesión nueva. Con el modo multiproyecto, varios proyectos comparten un contexto general.",
   "author": {
     "name": "Jonathan Latorre",
     "url": "https://github.com/jlatorree"
   },
-  "homepage": "https://github.com/jlatorree/brainme",
-  "repository": "https://github.com/jlatorree/brainme",
+  "homepage": "https://github.com/jlatorree/brainme-ia",
+  "repository": "https://github.com/jlatorree/brainme-ia",
   "keywords": [
     "knowledge-management",
     "pkm",

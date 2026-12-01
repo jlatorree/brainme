@@ -2,18 +2,19 @@
 
 ```
 <carpeta multiproyecto>/
-  CLAUDE.md                     sección ## brainme · multiproyecto: reglas comunes
+  AGENTS.md                     sección ## brainme · multiproyecto: reglas comunes
   general/                      contexto general: un proyecto brainme con lo que sirve a todos
   proyectos/<año>/<proyecto>/   un proyecto brainme por carpeta, con su ficha y su prefijo
 ```
 
-El `CLAUDE.md` de la raíz se carga en cada sesión de adentro: lo nuevo se integra en la
-sección de su tema y el archivo queda bajo 200 líneas. El texto del usuario fuera de la
+El `AGENTS.md` de la raíz tiene las reglas comunes, y el de cada proyecto dice dónde está,
+para los agentes que no leen la carpeta de arriba. Lo nuevo se integra en la sección de su
+tema y el archivo queda bajo 200 líneas. El texto del usuario fuera de la
 sección de brainme se cambia solo con su OK.
 
 ## Configurar ("quiero llevar varios proyectos")
 
-**Terminado cuando:** el `CLAUDE.md` de la carpeta tiene la sección
+**Terminado cuando:** el `AGENTS.md` de la carpeta tiene la sección
 `## brainme · multiproyecto`, existe el contexto general y `brainme autor` tiene nombre.
 
 1. Carpeta y Python, como en `references/configurar.md`.
@@ -28,7 +29,7 @@ sección de brainme se cambia solo con su OK.
 
 ## Nuevo proyecto ("nuevo proyecto: ...")
 
-**Terminado cuando:** `proyectos/<año>/<carpeta>/` tiene su `CLAUDE.md` con la ficha llena
+**Terminado cuando:** `proyectos/<año>/<carpeta>/` tiene su `AGENTS.md` con la ficha llena
 con lo que se sabe hoy, y la sesión nueva en esa carpeta quedó abierta (o el usuario tiene
 la frase para abrirla).
 
@@ -37,10 +38,10 @@ la frase para abrirla).
    raíz los muestra).
 2. `brainme crear proyectos/<año en curso>/<carpeta> --prefijo <prefijo> --trata "<de qué
    trata>"`, con la ruta desde la raíz de la carpeta multiproyecto.
-3. Llena la ficha (`## Proyecto` de su `CLAUDE.md`) con lo que el usuario sabe hoy, y en
+3. Llena la ficha (`## Proyecto` de su `AGENTS.md`) con lo que el usuario sabe hoy, y en
    su tablero el objetivo y el primer paso.
 4. Abre una sesión nueva en esa carpeta con el primer mensaje `brainme`: con la
-   herramienta para iniciar sesiones si la tienes, o dile al usuario que abra Claude Code
+   herramienta para iniciar sesiones si la tienes, o dile al usuario que abra una sesión de su agente
    ahí y escriba `brainme`.
 
 ## Panorama ("cómo van los proyectos")

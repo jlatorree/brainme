@@ -1,10 +1,11 @@
 # Configurar un proyecto
 
-**Terminado cuando:** la carpeta tiene la estructura, `CLAUDE.md` con la sección
-`## brainme` y `tablero.md`; `brainme autor` tiene nombre; `CLAUDE.md` dice de qué trata el
-proyecto y el tablero qué se busca ahora, con palabras del usuario.
+**Terminado cuando:** la carpeta tiene la estructura, `AGENTS.md` con la sección
+`## brainme`, `CLAUDE.md` que lo importa y `tablero.md`; `brainme autor` tiene nombre;
+`AGENTS.md` dice de qué trata el proyecto y el tablero qué se busca ahora, con palabras del
+usuario.
 
-1. **Carpeta:** el proyecto es la carpeta donde se abrió Claude Code. Si es la carpeta
+1. **Carpeta:** el proyecto es la carpeta donde se abrió la sesión. Si es la carpeta
    personal, el Escritorio o Documentos, pregunta en qué carpeta vive antes de crear nada.
 2. **Python 3:** `xcode-select -p`. Si falla, corre `xcode-select --install` y pide al
    usuario que acepte el aviso de macOS y te avise cuando termine.
@@ -24,7 +25,7 @@ proyecto y el tablero qué se busca ahora, con palabras del usuario.
    ```
    Listo, este proyecto ya funciona con brainme:
    - Creé las carpetas: inbox, conocimiento, decisiones, preguntas, fuentes y entregables.
-   - CLAUDE.md hace que cada sesión nueva en esta carpeta use brainme.
+   - AGENTS.md hace que cada sesión nueva en esta carpeta use brainme (CLAUDE.md lo importa).
    - tablero.md lleva el objetivo, el plan y los próximos pasos.
    Para empezar, deja apuntes o notas de reunión en 00_inbox y dime "procesa el inbox".
    ```

@@ -17,8 +17,10 @@ escribes aporta algo concreto.
 
 ## Al invocarte
 
-1. Mira el `CLAUDE.md` de la carpeta actual:
+1. Mira el `AGENTS.md` de la carpeta actual:
    - sin la sección `## brainme`, lee `references/configurar.md` y síguelo antes que nada;
+   - si la sección está solo en `CLAUDE.md` (un proyecto de brainme 4), `brainme crear` la
+     pasa a `AGENTS.md`; avísalo en una línea;
    - con `## brainme · multiproyecto`, es la raíz de una carpeta multiproyecto: lee
      `references/multiproyecto.md`.
 2. Atiende lo pedido con su flujo. "brainme" a secas es Ponerse al día.
@@ -103,7 +105,7 @@ Lee `references/multiproyecto.md` y sigue su parte.
 ## Notas
 
 ```
-CLAUDE.md            qué es el proyecto y sus reglas
+AGENTS.md            qué es el proyecto y sus reglas (CLAUDE.md lo importa para Claude Code)
 tablero.md           lo vigente: objetivo, plan, próximos pasos y reglas aprendidas (lo que
                      ya costó una vez); se carga en cada sesión
 bitacora.md          qué se hizo, quién y qué sigue
@@ -142,7 +144,9 @@ bitacora.md          qué se hizo, quién y qué sigue
 - **Una pregunta que se responde:** la respuesta va a su nota (de conocimiento o decisión),
   enlazada a la pregunta; la pregunta pasa a `estado: resuelta`, enlaza la respuesta y se
   mueve a `03_open_questions/archive/`.
+- **Ayudantes:** un ayudante es un subagente con las instrucciones de `agents/<nombre>.md` y
+  la ruta del script de brainme (en Claude Code, `brainme:lector` y `brainme:resumidor`). Si
+  no puedes lanzar subagentes, haz tú ese trabajo con las mismas instrucciones.
 - **Documentos largos** (PDF, Office o transcripción de más de ~3.000 palabras): los lee el
-  ayudante `brainme:lector`, que devuelve un borrador de notas. Sin el plugin, un
-  subagente general con las instrucciones de `agents/lector.md`.
+  ayudante `lector`, que devuelve un borrador de notas.
 - **Mover, no borrar:** borrar es solo a pedido del usuario.

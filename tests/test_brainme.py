@@ -101,17 +101,35 @@ class Proyecto(Base):
     def test_crear(self):
         for c in ("00_inbox", "01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports"):
             self.assertTrue(os.path.isdir(os.path.join(self.raiz, c)), c)
-        claude = self.leer("CLAUDE.md")
-        self.assertIn("## brainme", claude)
-        self.assertIn("**De qué trata:** Un taller de lectura inventado", claude)
-        self.assertIn("@tablero.md", claude)
+        agents = self.leer("AGENTS.md")
+        self.assertIn("## brainme", agents)
+        self.assertIn("**De qué trata:** Un taller de lectura inventado", agents)
+        self.assertIn("**Versión:** 5.", agents)
+        self.assertIn("`tablero.md`: si no lo tienes cargado", agents)
+        self.assertEqual(self.leer("CLAUDE.md"), "@AGENTS.md\n@tablero.md\n")  # Claude Code lo importa
         self.assertIn("actualizado: " + HOY, self.leer("tablero.md"))
-        # Un CLAUDE.md que ya existía conserva el texto del usuario
+        # Un AGENTS.md y un CLAUDE.md que ya existían conservan el texto del usuario
         otra = os.path.join(self.tmp.name, "otra")
-        self.escribir("CLAUDE.md", "# Mío\n\nMis reglas.\n", raiz=otra)
+        self.escribir("AGENTS.md", "# Mío\n\nMis reglas.\n", raiz=otra)
+        self.escribir("CLAUDE.md", "Reglas de Claude.\n", raiz=otra)
         self.brain("crear", raiz=otra)
-        self.assertTrue(self.leer("CLAUDE.md", otra).startswith("# Mío\n\nMis reglas.\n\n## brainme"))
+        self.assertTrue(self.leer("AGENTS.md", otra).startswith("# Mío\n\nMis reglas.\n\n## brainme"))
+        self.assertEqual(self.leer("CLAUDE.md", otra), "Reglas de Claude.\n\n@AGENTS.md\n@tablero.md\n")
         self.assertIn("lo dejé como estaba", self.brain("crear", raiz=otra))
+        self.assertEqual(self.leer("CLAUDE.md", otra).count("@AGENTS.md"), 1)
+
+    def test_proyecto_de_brainme_4(self):
+        vieja = os.path.join(self.tmp.name, "vieja")
+        self.escribir("CLAUDE.md", "# vieja\n\nMis reglas.\n\n## brainme\n\n**Proyecto:** vieja · **De qué trata:** "
+                      "algo\n\nLo vigente del proyecto está en su tablero: @tablero.md\n", raiz=vieja)
+        self.assertIn("Proyecto: vieja", self.brain("estado", raiz=vieja))  # se sigue leyendo sin migrar
+        self.assertIn("pasé su sección de CLAUDE.md a AGENTS.md", self.brain("crear", raiz=vieja))
+        agents = self.leer("AGENTS.md", vieja)
+        self.assertTrue(agents.startswith("## brainme\n"))
+        self.assertIn("`tablero.md`: si no lo tienes cargado", agents)
+        self.assertNotIn("@tablero.md", agents)
+        self.assertEqual(self.leer("CLAUDE.md", vieja), "# vieja\n\nMis reglas.\n\n@AGENTS.md\n@tablero.md\n")
+        self.assertIn("Proyecto: vieja", self.brain("estado", raiz=vieja))
 
     def test_autor(self):
         self.assertIn("Autor: Ana P.", self.brain("autor"))
@@ -334,25 +352,28 @@ class Multiproyecto(Base):
         self.brain("autor", "Ana P.")
 
     def test_crear(self):
-        claude = self.leer("CLAUDE.md")
-        self.assertIn("## brainme · multiproyecto", claude)
-        self.assertIn("**Contexto general:** `general/`", claude)
-        self.assertIn("**De qué trata:** Un estudio inventado", claude)
-        self.assertIn("## brainme\n", self.leer("general/CLAUDE.md"))
+        agents = self.leer("AGENTS.md")
+        self.assertIn("## brainme · multiproyecto", agents)
+        self.assertIn("**Contexto general:** `general/`", agents)
+        self.assertIn("**De qué trata:** Un estudio inventado", agents)
+        self.assertEqual(self.leer("CLAUDE.md"), "@AGENTS.md\n")
+        self.assertIn("## brainme\n", self.leer("general/AGENTS.md"))
+        self.assertIn("sus reglas comunes están en `../AGENTS.md`", self.leer("general/AGENTS.md"))
         self.assertIn("Un proyecto de una carpeta multiproyecto necesita --prefijo",
                       self.brain("crear", "proyectos/2026/acme", codigo=2))
         self.assertIn("cada proyecto va en proyectos/<año>/", self.brain("crear", "acme", codigo=2))
         self.brain("crear", "proyectos/2026/acme", "--prefijo", "acme", "--trata", "Precios de Acme")
-        ficha = self.leer("proyectos/2026/acme/CLAUDE.md")
+        ficha = self.leer("proyectos/2026/acme/AGENTS.md")
         self.assertIn("- **Estado:** activo\n- **Prefijo de notas:** `acme-`", ficha)
+        self.assertIn("están en `../../../AGENTS.md`", ficha)  # Codex y Antigravity no leen la carpeta de arriba
         self.assertIn("ya es multiproyecto", self.brain("crear", "--multiproyecto"))
 
     def test_panorama_y_proyecto(self):
         self.brain("crear", "proyectos/2026/acme", "--prefijo", "acme-", "--trata", "Precios de Acme")
         self.brain("crear", "proyectos/2025/viejo", "--prefijo", "viejo-")
         p = os.path.join(self.raiz, "proyectos/2026/acme")
-        ficha = self.leer("proyectos/2025/viejo/CLAUDE.md").replace("**Estado:** activo", "**Estado:** cerrado 2025-12-01")
-        self.escribir("proyectos/2025/viejo/CLAUDE.md", ficha)
+        ficha = self.leer("proyectos/2025/viejo/AGENTS.md").replace("**Estado:** activo", "**Estado:** cerrado 2025-12-01")
+        self.escribir("proyectos/2025/viejo/AGENTS.md", ficha)
         self.brain("bitacora", "Abrí el proyecto", "--sigue", "Llamar al cliente", raiz=p)
         salida = self.brain("estado")
         self.assertIn("Carpeta multiproyecto: taller · contexto general: general/", salida)
@@ -484,3 +505,22 @@ class Ordenar(Base):
         os.makedirs(multi)
         self.brain("crear", "--multiproyecto", raiz=multi)
         self.assertIn("raíz de una carpeta multiproyecto", self.brain("ordenar", "inventario", raiz=multi, codigo=2))
+
+
+class Instalar(unittest.TestCase):
+    def test_instalar_y_quitar(self):
+        with tempfile.TemporaryDirectory() as casa:
+            env = dict(os.environ, HOME=casa)
+            instalar = os.path.join(os.path.dirname(SCRIPT), "instalar.py")
+            correr = lambda *a: subprocess.run([sys.executable, instalar] + list(a), capture_output=True, text=True,
+                                               env=env).stdout
+            repo = os.path.dirname(os.path.dirname(os.path.realpath(SCRIPT)))
+            self.assertEqual(correr().count("instalado en"), 2)
+            for destino in (".agents/skills/brainme", ".gemini/config/skills/brainme"):
+                self.assertEqual(os.path.realpath(os.path.join(casa, destino)), repo)
+            self.assertEqual(correr().count("ya estaba instalado"), 2)
+            os.makedirs(os.path.join(casa, ".agents/skills/otro"))
+            self.assertEqual(correr("--quitar").count("quitado"), 2)
+            self.assertFalse(os.path.lexists(os.path.join(casa, ".agents/skills/brainme")))
+            os.makedirs(os.path.join(casa, ".agents/skills/brainme"))  # una carpeta propia no se toca
+            self.assertIn("no es un enlace de brainme", correr())

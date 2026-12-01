@@ -36,7 +36,8 @@ deja intactos los bloques de código. A una nota solo le agrega el frontmatter q
      recibe un sufijo que los distinga (`ideas-cliente-a.md`).
    - La carpeta de origen se conserva como tag (`Cliente A/` agrega `cliente-a`), para no
      perder la agrupación que tenía el usuario.
-   - `docs/`, y `CLAUDE.md`, `README.md`, `tablero.md` y `bitacora.md` de la raíz, se quedan.
+   - `docs/`, y `AGENTS.md`, `CLAUDE.md`, `README.md`, `tablero.md` y `bitacora.md` de la raíz,
+     se quedan.
 3. **Plan con un solo OK:** muestra una tabla por destino (cuántos archivos y ejemplos), los
    dudosos y los renombres por nombre repetido. Es la única confirmación que pides para mover.
 4. **Mover:** escribe el plan en `.brainme/plan-orden.json` y corre
@@ -65,8 +66,7 @@ deja intactos los bloques de código. A una nota solo le agrega el frontmatter q
    tienen resumen, enlace a otra nota o los campos de su tipo.
    - **Resúmenes:** hasta 10, escríbelos tú con lo que dice cada nota (`brainme leer`). Más
      de 10: `brainme ordenar resumenes` los reparte en lotes, y lanzas un ayudante
-     `brainme:resumidor` por lote, todos a la vez (sin el plugin, un subagente general con
-     `agents/resumidor.md`). Después lee 5 resúmenes al azar contra su nota; si alguno no
+     `resumidor` por lote, todos a la vez. Después lee 5 resúmenes al azar contra su nota; si alguno no
      dice la idea, reescribe los de su lote.
    - **Campos:** si una tenía otro `tipo` (`idea`, `nota`), corrígelo. `autor`, solo si
      consta quién la escribió. Lo deducido va con `certeza: supuesto`.

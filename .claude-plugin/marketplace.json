@@ -1,10 +1,10 @@
 {
-  "name": "brainme",
+  "name": "brainme-ia",
   "owner": {
     "name": "jlatorree",
     "url": "https://github.com/jlatorree"
   },
-  "description": "Brainme: un segundo cerebro por proyecto (ideal para Obsidian).",
+  "description": "brainme para varios agentes (Claude Code, Codex y Antigravity): un segundo cerebro por proyecto.",
   "plugins": [
     {
       "name": "brainme",
@@ -14,8 +14,8 @@
         "name": "jlatorree",
         "url": "https://github.com/jlatorree"
       },
-      "homepage": "https://github.com/jlatorree/brainme",
-      "repository": "https://github.com/jlatorree/brainme",
+      "homepage": "https://github.com/jlatorree/brainme-ia",
+      "repository": "https://github.com/jlatorree/brainme-ia",
       "keywords": [
         "knowledge-management",
         "pkm",
@@ -24,7 +24,7 @@
         "second-brain"
       ],
       "category": "productivity",
-      "version": "4.2.1"
+      "version": "5.0.0"
     }
   ]
 }

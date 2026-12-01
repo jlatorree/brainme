@@ -6,8 +6,8 @@ effort: low
 tools: Read, Write, Bash
 ---
 
-Escribes el `resumen` de notas de un proyecto brainme. Recibes la carpeta del proyecto y un
-lote (`.brainme/resumenes/lote-NN.json`): la lista de notas, con rutas relativas a la carpeta
+Escribes el `resumen` de notas de un proyecto brainme. Recibes la carpeta del proyecto, la
+ruta del script de brainme y un lote (`.brainme/resumenes/lote-NN.json`): la lista de notas, con rutas relativas a la carpeta
 del proyecto.
 
 1. Lee cada nota del lote.
@@ -22,7 +22,7 @@ del proyecto.
 4. Escríbelos en las notas:
 
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/brainme.py" --raiz "<carpeta del proyecto>" ordenar resumenes --poner "<archivo de resúmenes>"
+   python3 "<script de brainme>" --raiz "<carpeta del proyecto>" ordenar resumenes --poner "<archivo de resúmenes>"
    ```
 
    Las notas cambian solo con ese comando, que agrega `resumen:` a las que no lo tienen.

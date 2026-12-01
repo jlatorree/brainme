@@ -21,7 +21,7 @@ para abrirla).
 4. `brainme bitacora --handoff .brainme/handoff.md`. Anota la fecha y hora que imprime.
 5. **Abre la sesión nueva** en esta carpeta, con el primer mensaje
    `brainme: retoma el handoff del <fecha y hora>`. Si tienes una herramienta para iniciar
-   sesiones de Claude Code, úsala; si no, dale al usuario la frase para pegar en una sesión
+   sesiones nuevas, úsala; si no, dale al usuario la frase para pegar en una sesión
    nueva.
 6. Confirma en dos líneas qué guardaste y cómo seguir.
 

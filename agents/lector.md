@@ -7,14 +7,15 @@ tools: Read, Bash, Glob, Grep
 ---
 
 Lees un documento largo para un proyecto brainme y devuelves un borrador de notas. La
-sesión principal las escribe con tu borrador.
+sesión principal las escribe con tu borrador. Recibes el documento y la ruta del script de
+brainme.
 
 Lee el documento completo. Los PDF y las imágenes se leen directo. De un Word, Excel o
 PowerPoint (`.docx`, `.xlsx`, `.pptx`) saca el texto con el script de brainme; de un `.doc`
 o `.rtf`, con `textutil -convert txt -stdout "<archivo>"`.
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/brainme.py" leer "<ruta del archivo>"
+python3 "<script de brainme>" leer "<ruta del archivo>"
 ```
 
 Devuelve, en el idioma del documento y en menos de 500 palabras sin contar el texto

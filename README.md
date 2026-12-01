@@ -34,20 +34,44 @@ reglas.
 
 ## Requisitos
 
-- Mac con un agente de IA que lea skills (carpetas con `SKILL.md`) y pueda correr comandos
-  en tu computador.
+- Mac con uno de estos agentes: **Claude Code**, **Codex** (de OpenAI) o **Antigravity** (de
+  Google, con Gemini). Tienen que poder leer tu carpeta y correr comandos; las apps de chat en
+  el navegador no pueden.
 - Python 3, que viene con las herramientas de línea de comandos de Apple. Si faltan,
   brainme abre el instalador de macOS y tú aceptas. No hay que instalar nada más.
 - Opcional: [Obsidian](https://obsidian.md), para ver y editar las notas.
 
 ## Instalación
 
-Instala esta carpeta como skill en tu agente, desde el repositorio `jlatorree/brainme` o
-copiándola en su carpeta de skills. Luego abre una sesión nueva para que el agente lo vea.
+**Claude Code**, en el chat (no en la terminal):
+
+    /plugin marketplace add jlatorree/brainme-ia
+    /plugin install brainme@brainme-ia
+
+Si ya tienes el brainme de `jlatorree/brainme`, desinstálalo antes: los dos se llaman igual.
+
+**Codex y Antigravity:** descarga este repositorio y, desde su carpeta, pide a tu agente que
+corra:
+
+    python3 scripts/instalar.py
+
+Deja un enlace a esta carpeta en `~/.agents/skills/` (Codex) y en `~/.gemini/config/skills/`
+(Antigravity). Abre una sesión nueva para que el agente lo vea.
 
 ## Actualizar
 
-Vuelve a instalarlo desde el repositorio, o reemplaza la carpeta por la versión nueva.
+- **Claude Code:** `/plugin marketplace update brainme-ia` y `/plugin update brainme@brainme-ia`.
+- **Codex y Antigravity:** `git pull` en la carpeta del repositorio; los enlaces ya apuntan ahí.
+
+## Qué cambia según el agente
+
+- Las instrucciones de cada proyecto van en `AGENTS.md`, que leen Codex y Antigravity.
+  `CLAUDE.md` tiene solo dos líneas que lo importan, con el tablero, para Claude Code.
+- Un proyecto de brainme 4 (instrucciones en `CLAUDE.md`) sigue funcionando; al configurarlo
+  de nuevo, brainme pasa su sección a `AGENTS.md`.
+- Los ayudantes que leen documentos largos y escriben resúmenes son subagentes. Si tu agente
+  no los lanza, la sesión principal hace ese trabajo.
+- `/brainme:handoff` existe solo en Claude Code. En los otros, pide "ayúdame con un handoff".
 
 ## La estructura
 
@@ -58,7 +82,8 @@ Vuelve a instalarlo desde el repositorio, o reemplaza la carpeta por la versión
 03_open_questions/   una pregunta por archivo (archive/: las resueltas)
 04_sources/          originales con valor propio: contratos, PDFs, Excel
 05_exports/          entregables
-CLAUDE.md            instrucciones del proyecto: hacen que cada sesión arranque con brainme
+AGENTS.md            instrucciones del proyecto: hacen que cada sesión arranque con brainme
+CLAUDE.md            importa AGENTS.md y el tablero, para Claude Code
 tablero.md           lo vigente: objetivo, plan y próximos pasos
 bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 .brainme/            originales ya procesados (oculto)
@@ -70,12 +95,13 @@ bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 | --- | --- |
 | `SKILL.md` | El skill: flujos y cómo se escriben las notas. |
 | `references/` | Configurar, inbox, jardín, ordenar, handoff, multiproyecto y redacción. |
-| `templates/` | Nota, tablero e instrucciones de proyecto (`CLAUDE.md`) y de carpeta multiproyecto. |
+| `templates/` | Nota, tablero e instrucciones (`AGENTS.md`) de proyecto y de carpeta multiproyecto. |
 | `scripts/brainme.py` | Once comandos: estado, buscar, leer, inbox, procesado, comprueba, jardín, bitácora, autor, crear y ordenar. Python 3, sin dependencias. Lee el proyecto y no mueve ni reescribe notas. |
+| `scripts/instalar.py` | Instala el skill en Codex y Antigravity. |
 | `scripts/ordenar.py` | Lo único que mueve archivos o les escribe: ordena una carpeta con avance previo según un plan aprobado, corrige los enlaces, permite deshacer y pone los resúmenes que faltan. |
 | `agents/lector.md` | Ayudante que lee documentos largos. |
 | `agents/resumidor.md` | Ayudante que escribe los resúmenes que faltan, por lotes. |
-| `commands/handoff.md` | El comando `/brainme:handoff`. |
+| `commands/handoff.md` | El comando `/brainme:handoff` (solo Claude Code). |
 | `tests/` | Pruebas del script, sin gastar tokens: `python3 -m unittest discover tests`. |
 | `evals/` | Un proyecto de prueba con 10 preguntas de respuesta conocida, para comparar versiones. |
-| `.claude-plugin/` | Manifiestos para instalarlo como plugin. |
+| `.claude-plugin/` | Manifiestos del plugin de Claude Code. |
