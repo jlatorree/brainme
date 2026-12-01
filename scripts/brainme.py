@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import unicodedata
 import zipfile
@@ -41,7 +42,7 @@ OCULTAS = {".git", ".obsidian", ".trash", ".claude", ".brainme", "graphify-out",
 APARTE = {"versiones", "_versiones", "_taller"}
 IGNORAR = {".ds_store", "icon\r", ".gitkeep"}
 OFFICE = (".docx", ".xlsx", ".pptx")
-TEXTO = {".md", ".txt", ".vtt", ".srt", ".html", ".htm", ".csv", ".json", ".rtf", ".eml"}
+TEXTO = {".md", ".txt", ".vtt", ".srt", ".html", ".htm", ".csv", ".json", ".eml"}
 
 BITACORA, TABLERO = "bitacora.md", "tablero.md"
 # Las instrucciones del proyecto van en AGENTS.md, que leen Codex y Antigravity. CLAUDE.md solo lo
@@ -58,6 +59,8 @@ RE_PROYECTO = re.compile(r"^## brainme[ \t]*$", re.M)
 RE_MULTI = re.compile(r"^## brainme · (?:multiproyecto|espacio)[ \t]*$", re.M)  # «espacio»: hasta la 3.2
 RE_PLACEHOLDER = re.compile(r"<[^<>\n]+>")
 RE_ANIO = re.compile(r"^\d{4}$")
+RE_FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+RE_PREFIJO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
 # Comandos de versiones anteriores: qué usar ahora
 VIEJOS = {"texto": "brainme leer <archivo>", "verificar": "brainme comprueba --todo",
@@ -100,6 +103,28 @@ def leer_texto(ruta):
             return f.read().decode("utf-8").replace("\r\n", "\n")
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def leer_texto_con_respaldo(ruta):
+    """Lee UTF-8; si falla y no parece binario, intenta cp1252 (común en .txt/.csv de Windows)."""
+    try:
+        with open(ruta, "rb") as f:
+            datos = f.read()
+    except OSError:
+        return None
+    try:
+        return datos.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        if b"\x00" in datos:
+            return None
+        try:
+            return datos.decode("cp1252").replace("\r\n", "\n")
+        except UnicodeDecodeError:
+            return None
+
+
+def citar(s):
+    return shlex.quote(s)
 
 
 def escribir(ruta, texto):
@@ -234,11 +259,15 @@ class Proyecto:
         nombres = self.archivos + (listar(self.general) if self.general else [])
         self.por_nombre = {clave(r.rsplit("/", 1)[-1]) for r in nombres}
         self.por_stem = {}
+        # Prioridad: notas vigentes, notas archivadas, otros .md fuera del inbox
+        for r in sorted(self.notas, key=archivada):
+            self.por_stem.setdefault(clave(nombre_nota(r)), r)
         for r in self.archivos:
-            if r.endswith(".md"):
+            if r.endswith(".md") and not r.startswith("00_inbox/"):
                 self.por_stem.setdefault(clave(nombre_nota(r)), r)
         self.stems = {clave(nombre_nota(r)) for r in nombres if r.endswith(".md")}
         self._textos = {}
+        self._notas_set = set(self.notas)
 
     def texto(self, rel):
         if rel not in self._textos:
@@ -268,7 +297,7 @@ class Proyecto:
         for r in self.notas:
             for d in destinos(leer_fm(self.texto(r)).get("reemplaza_a") or ""):
                 vieja = self.nota(d)
-                if vieja and vieja != r:
+                if vieja and vieja != r and vieja in self._notas_set:
                     salida[vieja] = r
         return salida
 
@@ -279,10 +308,9 @@ class Proyecto:
         for r in self.notas:
             for d in destinos(self.texto(r)):
                 destino = self.nota(d)
-                if destino and destino != r:
+                if destino and destino != r and destino in self._notas_set:
                     sale[r].add(destino)
-                    if destino in entra:
-                        entra[destino].add(r)
+                    entra[destino].add(r)
         return sale, entra
 
 
@@ -323,6 +351,79 @@ def ficha_comun(texto_multi):
     return campos
 
 
+def iterar_proyectos(base):
+    """(etiqueta, ruta, ficha) de cada proyecto brainme en proyectos/<proyecto>/ o proyectos/<año>/<proyecto>/."""
+    carpeta = os.path.join(base, PROYECTOS)
+    if not os.path.isdir(carpeta):
+        return
+    for entrada in sorted(os.listdir(carpeta)):
+        if entrada in OCULTAS:
+            continue
+        ruta = os.path.join(carpeta, entrada)
+        if not os.path.isdir(ruta):
+            continue
+        ficha = instrucciones(ruta)
+        if RE_PROYECTO.search(ficha):
+            yield entrada, ruta, ficha
+        elif RE_ANIO.match(entrada):
+            for h in sorted(os.listdir(ruta)):
+                if h in OCULTAS:
+                    continue
+                sub = os.path.join(ruta, h)
+                if not os.path.isdir(sub):
+                    continue
+                ficha_sub = instrucciones(sub)
+                if RE_PROYECTO.search(ficha_sub):
+                    yield "%s/%s" % (entrada, h), sub, ficha_sub
+
+
+def resolver_proyecto(raiz, pedido):
+    """Resuelve -p/--proyecto (nombre, año/nombre, prefijo o contexto general) dentro de un multiproyecto."""
+    base, texto_multi = buscar_multi(os.path.abspath(raiz))
+    if not base:
+        print("--proyecto solo se usa dentro de una carpeta multiproyecto.")
+        sys.exit(2)
+    q = clave(pedido.strip().strip("/"))
+    if q.startswith(PROYECTOS + "/"):
+        q = q[len(PROYECTOS) + 1:]
+    general_rel = campo(texto_multi, "Contexto general").strip("`/ ")
+    general_dir = os.path.normpath(os.path.join(base, general_rel)) if general_rel else ""
+    if general_dir and q in (clave(general_rel), clave(os.path.basename(general_dir))) and os.path.isdir(general_dir):
+        return general_dir
+    proyectos = list(iterar_proyectos(base))
+    q_pref = q.rstrip("-")
+    for filtro in (
+        lambda et, r, f: clave(et) == q,
+        lambda et, r, f: clave(os.path.basename(r)) == q,
+        lambda et, r, f: prefijo_de(f) and clave(prefijo_de(f)).rstrip("-") == q_pref,
+    ):
+        cands = [(et, r) for et, r, f in proyectos if filtro(et, r, f)]
+        if len(cands) == 1:
+            return cands[0][1]
+        if len(cands) > 1:
+            print("Varios proyectos coinciden con «%s»: %s. Indica cuál (por ejemplo, -p %s)." % (
+                pedido, ", ".join(et for et, _ in cands), cands[0][0]))
+            sys.exit(2)
+    if general_dir and q == "general" and os.path.isdir(general_dir):
+        return general_dir
+    disponibles = ([general_rel] if general_rel and os.path.isdir(general_dir) else []) + [et for et, _, _ in proyectos]
+    print("No encuentro el proyecto «%s»%s." % (
+        pedido, ". Disponibles: " + ", ".join(disponibles) if disponibles else " (todavía no hay proyectos)"))
+    sys.exit(2)
+
+
+def prefijos_usados(base, excluir=None):
+    """{prefijo_en_minusculas: etiqueta} de todos los proyectos de una carpeta multiproyecto."""
+    usados, excluir_real = {}, os.path.realpath(excluir) if excluir else None
+    for etiqueta, ruta, ficha in iterar_proyectos(base):
+        if excluir_real and os.path.realpath(ruta) == excluir_real:
+            continue
+        pref = prefijo_de(ficha)
+        if pref:
+            usados[pref.lower()] = etiqueta
+    return usados
+
+
 def cmd_crear(args):
     raiz = os.path.abspath(args.raiz)
     trata = " ".join((args.trata or "").split())
@@ -334,18 +435,29 @@ def cmd_crear(args):
     nombre = os.path.basename(destino)
     ficha, prefijo = [], ""
     if base:
+        proy_dir = os.path.join(base, PROYECTOS)
         anio = os.path.dirname(destino)
-        general = os.path.join(base, campo(texto_multi, "Contexto general").strip("`/ "))
-        if os.path.dirname(anio) == os.path.join(base, PROYECTOS) and RE_ANIO.match(os.path.basename(anio)):
+        general = os.path.normpath(os.path.join(base, campo(texto_multi, "Contexto general").strip("`/ ")))
+        es_plano = os.path.dirname(destino) == proy_dir and not RE_ANIO.match(nombre)
+        es_por_anio = os.path.dirname(anio) == proy_dir and RE_ANIO.match(os.path.basename(anio))
+        if es_plano or es_por_anio:
             prefijo = (args.prefijo or "").strip().strip("`")
             if not prefijo:
                 print("Un proyecto de una carpeta multiproyecto necesita --prefijo para sus notas (por ejemplo, acme-).")
                 sys.exit(2)
+            if not RE_PREFIJO.match(prefijo):
+                print("El prefijo solo puede tener letras, números, guiones y guion bajo, sin espacios (por ejemplo, acme-).")
+                sys.exit(2)
             prefijo += "" if prefijo.endswith("-") else "-"
+            usados = prefijos_usados(base, excluir=destino)
+            if prefijo.lower() in usados:
+                print("El prefijo %s ya lo usa %s: elige otro." % (prefijo, usados[prefijo.lower()]))
+                sys.exit(2)
             ficha = ficha_comun(texto_multi)
         elif destino != general:
-            print("En esta carpeta multiproyecto, cada proyecto va en %s/<año>/<proyecto> (por ejemplo, %s/%d/acme) y el "
-                  "contexto general es %s/." % (PROYECTOS, PROYECTOS, datetime.date.today().year, os.path.basename(general)))
+            print("En esta carpeta multiproyecto, cada proyecto va en %s/<proyecto> o %s/<año>/<proyecto> "
+                  "(por ejemplo, %s/acme) y el contexto general es %s/." % (
+                      PROYECTOS, PROYECTOS, PROYECTOS, os.path.basename(general)))
             sys.exit(2)
     for c in CARPETAS:
         os.makedirs(os.path.join(destino, c), exist_ok=True)
@@ -498,8 +610,11 @@ def cmd_estado(args):
     p = Proyecto(raiz)
     linea = "Proyecto: %s" % os.path.basename(raiz)
     if p.multi:
-        linea += " · carpeta multiproyecto %s%s" % (os.path.basename(p.multi), " · prefijo " + p.prefijo if p.prefijo else
-                                                    " · su contexto general" if not p.general else "")
+        rel_multi = os.path.relpath(p.raiz, p.multi).replace(os.sep, "/")
+        linea += " · carpeta multiproyecto %s%s · ruta %s" % (
+            os.path.basename(p.multi),
+            " · prefijo " + p.prefijo if p.prefijo else " · su contexto general" if not p.general else "",
+            rel_multi)
     print(linea)
     inbox = [r for r in p.archivos if r.startswith("00_inbox/")]
     print("Inbox sin procesar: %d%s" % (len(inbox), " -> " + ", ".join(r[9:] for r in inbox[:8]) +
@@ -510,11 +625,21 @@ def cmd_estado(args):
         print("  %s%s%s" % ("[%s] " % prio if prio else "", wiki(r), " · puede responder: " + quien if quien else ""))
     if len(abiertas) > 10:
         print("  ... y %d más" % (len(abiertas) - 10))
-    decisiones = sorted((r for r in p.notas if r.startswith("02_decisions/") and not archivada(r)),
-                        key=lambda r: -os.path.getmtime(os.path.join(raiz, r)))[:5]
+    reemplazos = p.reemplazos()
+    decisiones = []
+    for r in p.notas:
+        if not r.startswith("02_decisions/") or archivada(r):
+            continue
+        fm = leer_fm(p.texto(r))
+        if r in reemplazos or valor(fm, "estado").lower() == "revertida":
+            continue
+        mtime = os.path.getmtime(os.path.join(raiz, r))
+        f_fm = valor(fm, "fecha")
+        fecha = f_fm if RE_FECHA.match(f_fm) else datetime.date.fromtimestamp(mtime).isoformat()
+        decisiones.append((fecha, mtime, r))
+    decisiones = sorted(decisiones, key=lambda x: (x[0], x[1]), reverse=True)[:5]
     if decisiones:
-        print("Últimas decisiones: " + ", ".join("%s (%s)" % (wiki(r), datetime.date.fromtimestamp(
-            os.path.getmtime(os.path.join(raiz, r))).isoformat()) for r in decisiones))
+        print("Últimas decisiones: " + ", ".join("%s (%s)" % (wiki(r), fecha) for fecha, _, r in decisiones))
     tablero = leer_texto(os.path.join(raiz, TABLERO))
     if tablero is None:
         print("Tablero: no hay (brainme crear lo crea)")
@@ -541,23 +666,16 @@ def panorama(raiz, texto):
     else:
         print("Contexto general: sin crear (brainme crear %s)" % general)
     abiertos, cerrados = [], []
-    carpeta = os.path.join(raiz, PROYECTOS)
-    for anio in sorted(os.listdir(carpeta)) if os.path.isdir(carpeta) else []:
-        if not RE_ANIO.match(anio) or not os.path.isdir(os.path.join(carpeta, anio)):
+    for etiqueta, ruta, ficha in iterar_proyectos(raiz):
+        estado = campo(ficha, "Estado") or "sin estado"
+        pref = prefijo_de(ficha)
+        if estado.startswith("cerrado"):
+            cerrados.append("%s%s" % (etiqueta, " (%s)" % pref if pref else ""))
             continue
-        for h in sorted(os.listdir(os.path.join(carpeta, anio))):
-            ruta = os.path.join(carpeta, anio, h)
-            ficha = instrucciones(ruta)
-            if not os.path.isdir(ruta) or not RE_PROYECTO.search(ficha):
-                continue
-            estado = campo(ficha, "Estado") or "sin estado"
-            if estado.startswith("cerrado"):
-                cerrados.append("%s/%s" % (anio, h))
-                continue
-            ultima = ultima_entrada(ruta)
-            abiertos.append(((ultima or {}).get("fecha", ""), "- %s/%s · %s%s\n  %s" % (
-                anio, h, campo(ficha, "De qué trata")[:140], "" if estado == "activo" else " [%s]" % estado,
-                resumen_proyecto(ruta))))
+        ultima = ultima_entrada(ruta)
+        abiertos.append(((ultima or {}).get("fecha", ""), "- %s · %s%s%s\n  %s" % (
+            etiqueta, campo(ficha, "De qué trata")[:140], " · prefijo " + pref if pref else "",
+            "" if estado == "activo" else " [%s]" % estado, resumen_proyecto(ruta))))
     print("Proyectos abiertos (%d), el más reciente primero:" % len(abiertos) if abiertos else
           "Proyectos abiertos: ninguno (di «nuevo proyecto: <nombre>»).")
     for _, fila in sorted(abiertos, reverse=True):
@@ -590,14 +708,24 @@ def palabras_nombre(rel, prefijo):
 
 def lineas_de_plantilla():
     """Las líneas de templates/note.md que una nota terminada ya no tiene: los comentarios y
-    las que llevan un <...> por llenar."""
-    salida, en_fm = set(), False
+    las que llevan un <...> por llenar (incluidos bloques de varias líneas)."""
+    salida, en_fm, en_bloque = set(), False, False
     for i, linea in enumerate((leer_texto(os.path.join(PLANTILLAS, "note.md")) or "").split("\n")):
-        if linea.strip() == "---":
+        s = linea.strip()
+        if s == "---":
             en_fm = i == 0
             continue
+        if en_bloque:
+            if s:
+                salida.add(s)
+            if ">" in s:
+                en_bloque = False
+            continue
         if RE_PLACEHOLDER.search(linea) or linea.lstrip().startswith("<!--") or (en_fm and linea.startswith("#")):
-            salida.add(linea.strip())
+            salida.add(s)
+        elif not en_fm and s.startswith("<") and ">" not in s:
+            salida.add(s)
+            en_bloque = True
     return salida
 
 
@@ -840,10 +968,13 @@ def buscar_una(p, patrones, tope):
         mostrar("Con algunas de las palabras", [h for h in halladas if h[0] < n], p.texto, patrones, tope, reemplazos)
     minimo = min(2, n)
     if p.general:
-        notas = [r for r in listar(p.general) if es_nota(r)]
-        leer = lambda r: leer_texto(os.path.join(p.general, r)) or ""
+        pg = Proyecto(p.general)
+        reemp_g = pg.reemplazos()
+        atras_g = set(reemp_g) | {r for r in pg.notas if archivada(r) or (
+            r.startswith("02_decisions/") and valor(leer_fm(pg.texto(r)), "estado").lower() == "revertida")}
         mostrar("En el contexto general (%s/)" % os.path.basename(p.general),
-                [h for h in buscar_en(notas, leer, patrones) if h[0] >= minimo], leer, patrones, 6)
+                [h for h in buscar_en(pg.notas, pg.texto, patrones, atras_g) if h[0] >= minimo],
+                pg.texto, patrones, 6, reemp_g)
     for titulo, carpeta in (("En el inbox, sin procesar", "00_inbox"), ("Originales ya procesados", PROCESADOS)):
         hallados = []
         for d, _, archivos in os.walk(os.path.join(p.raiz, carpeta)):
@@ -904,7 +1035,7 @@ def cmd_jardin(args):
         marcadas = []
         for pedido in args.hecho:
             rel = p.nota(pedido.strip().strip("[]"))
-            if rel:
+            if rel and es_nota(rel):
                 hechas[rel] = huella(p.texto(rel))
                 marcadas.append(rel)
             else:
@@ -925,7 +1056,7 @@ def cmd_jardin(args):
         original, origen = original_de(p, texto), valor(leer_fm(texto), "origen")
         fuente = "original: " + original if original else "origen: %s (sin archivo)" % origen if origen else "sin origen"
         print("  %s%s · %s" % (wiki(r), marca(texto, r, reemplazos), fuente))
-    nombres = " ".join(nombre_nota(r) for r in tanda)
+    nombres = " ".join(citar(nombre_nota(r)) for r in tanda)
     print("Léelas con sus originales: brainme leer --original %s" % nombres)
     print("Al cerrar la tanda: brainme jardin --hecho %s" % nombres)
 
@@ -947,10 +1078,23 @@ def original_de(p, texto):
     return next((r for r in p.archivos if clave(r.rsplit("/", 1)[-1]) == nombre), "")
 
 
+def _resolver_nota(proy, objetivo):
+    """Nota de proy para objetivo: por nombre si no trae ruta, o coincidencia exacta de ruta."""
+    if "/" not in objetivo:
+        return proy.nota(objetivo)
+    limpio = objetivo.strip("/")
+    return limpio if limpio in proy._notas_set else None
+
+
 def cmd_leer(args):
     p = Proyecto(args.raiz)
+    pg = Proyecto(p.general) if p.general else None
+    nombre_g = os.path.basename(p.general) if p.general else ""
     sale, entra = p.enlaces()
     reemplazos = p.reemplazos()
+    sale_g, entra_g, reemplazos_g = (pg.enlaces() + (pg.reemplazos(),)) if pg else ({}, {}, {})
+    raiz_real = os.path.realpath(p.raiz)
+    gen_real = os.path.realpath(p.general) if p.general else None
     gastado, quedan, originales = 0, [], {}
     pedidos = list(args.cosas)
     for pedido in pedidos:
@@ -958,49 +1102,70 @@ def cmd_leer(args):
             quedan.append(pedido)
             continue
         objetivo = pedido.strip().strip("[]")
-        rel = p.nota(objetivo)
-        ruta = os.path.realpath(os.path.join(p.raiz, objetivo))
+        rel, dueno, pref_titulo = None, p, ""
+        if objetivo not in originales:
+            rel = _resolver_nota(p, objetivo)
+            if not rel and pg:
+                obj_g = objetivo[len(nombre_g) + 1:] if objetivo.startswith(nombre_g + "/") else objetivo
+                rel_g = _resolver_nota(pg, obj_g)
+                if rel_g:
+                    rel, dueno, pref_titulo = rel_g, pg, nombre_g + "/"
         if rel:
-            texto = p.texto(rel)
-            pie = ["Enlaza: " + (lista(sorted(sale.get(rel, ()), key=nombre_nota), 15) or "ninguna nota"),
-                   "La enlazan: " + (lista(sorted(entra.get(rel, ()), key=nombre_nota), 15) or "ninguna nota")]
-            if rel in reemplazos:
-                pie.append("La reemplaza: " + wiki(reemplazos[rel]))
-            original = original_de(p, texto)
+            s_map, e_map, r_map = (sale, entra, reemplazos) if dueno is p else (sale_g, entra_g, reemplazos_g)
+            texto = dueno.texto(rel)
+            pie = ["Enlaza: " + (lista(sorted(s_map.get(rel, ()), key=nombre_nota), 15) or "ninguna nota"),
+                   "La enlazan: " + (lista(sorted(e_map.get(rel, ()), key=nombre_nota), 15) or "ninguna nota")]
+            if rel in r_map:
+                pie.append("La reemplaza: " + wiki(r_map[rel]))
+            original = original_de(dueno, texto)
             if original:
-                pie.append("Original: " + original)
+                orig_clave = pref_titulo + original
+                pie.append("Original: " + orig_clave)
                 if args.original:  # cada original una vez, después de las notas que salen de él
-                    if original not in originales:
-                        pedidos.append(original)
-                    originales.setdefault(original, []).append(wiki(rel))
-            bloque = "=== %s\n\n%s\n\n%s\n" % (rel, texto.strip(), "\n".join(pie))
-        elif os.path.isfile(ruta) and ruta.startswith(os.path.realpath(p.raiz) + os.sep):
-            de = " · original de " + ", ".join(originales[objetivo]) if objetivo in originales else ""
-            bloque = "=== %s%s\n\n%s\n" % (objetivo, de, texto_de_archivo(ruta))
+                    if orig_clave not in originales:
+                        pedidos.append(orig_clave)
+                    originales.setdefault(orig_clave, []).append(wiki(rel))
+            bloque = "=== %s%s\n\n%s\n\n%s\n" % (pref_titulo, rel, texto.strip(), "\n".join(pie))
         else:
-            print("No encuentro %s." % pedido)
-            continue
+            ruta = os.path.realpath(os.path.join(p.raiz, objetivo))
+            en_raiz = os.path.isfile(ruta) and ruta.startswith(raiz_real + os.sep)
+            en_gen = False
+            if not en_raiz and pg:
+                cand = os.path.realpath(os.path.join(p.multi, objetivo)) if objetivo.startswith(nombre_g + "/") else ruta
+                if os.path.isfile(cand) and cand.startswith(gen_real + os.sep):
+                    ruta, en_gen = cand, True
+            if en_raiz or en_gen:
+                de = " · original de " + ", ".join(originales[objetivo]) if objetivo in originales else ""
+                bloque = "=== %s%s\n\n%s\n" % (objetivo, de, texto_de_archivo(ruta))
+            else:
+                print("No encuentro %s." % pedido)
+                continue
         print(bloque)
         gastado += len(bloque)
     if quedan:
-        print("Faltan %d: brainme leer %s%s" % (len(quedan), "--original " if args.original else "", " ".join(quedan)))
+        print("Faltan %d: brainme leer %s%s" % (len(quedan), "--original " if args.original else "",
+                                                " ".join(citar(q) for q in quedan)))
+
+
+def _leer_office(ruta, ext):
+    try:
+        with zipfile.ZipFile(ruta) as z:
+            lineas = texto_docx(z) if ext == ".docx" else texto_pptx(z) if ext == ".pptx" else texto_xlsx(z)
+    except zipfile.BadZipFile:
+        return None, "(no se puede abrir: no es un archivo de Office válido o está dañado)"
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lineas)).strip(), None
 
 
 def texto_de_archivo(ruta):
     ext = os.path.splitext(ruta)[1].lower()
-    if ext in OFFICE:
-        try:
-            with zipfile.ZipFile(ruta) as z:
-                lineas = texto_docx(z) if ext == ".docx" else texto_pptx(z) if ext == ".pptx" else texto_xlsx(z)
-        except zipfile.BadZipFile:
-            return "(no se puede abrir: no es un archivo de Office válido o está dañado)"
-        texto = re.sub(r"\n{3,}", "\n\n", "\n".join(lineas)).strip()
-        return texto or "(no tiene texto)"
-    texto = leer_texto(ruta)
-    if texto is not None:
-        return texto.strip()
     if ext in (".doc", ".rtf"):
         return '(un .doc o .rtf se lee con: textutil -convert txt -stdout "<archivo>")'
+    if ext in OFFICE:
+        texto, error = _leer_office(ruta, ext)
+        return error if error else (texto or "(no tiene texto)")
+    texto = leer_texto_con_respaldo(ruta) if ext in TEXTO else leer_texto(ruta)
+    if texto is not None:
+        return texto.strip()
     return "(no es texto: un PDF o una imagen se leen con Read)"
 
 
@@ -1046,18 +1211,27 @@ def parrafo_docx(p):
     return "".join(partes)
 
 
+def _elementos_docx(nodo, lineas):
+    for el in nodo:
+        if el.tag == NS_W + "p":
+            lineas.append(parrafo_docx(el))
+        elif el.tag == NS_W + "tbl":
+            for fila in el.findall(NS_W + "tr"):
+                lineas.append(" | ".join(" ".join(parrafo_docx(p) for p in c.iter(NS_W + "p")).strip()
+                                         for c in fila.findall(NS_W + "tc")))
+            lineas.append("")
+        elif el.tag == NS_W + "sdt":
+            cont = el.find(NS_W + "sdtContent")
+            if cont is not None:
+                _elementos_docx(cont, lineas)
+
+
 def texto_docx(z):
     doc = xml_de(z, "word/document.xml")
     cuerpo = doc.find(NS_W + "body") if doc is not None else None
     lineas = []
-    for el in (list(cuerpo) if cuerpo is not None else []):
-        if el.tag == NS_W + "p":
-            lineas.append(parrafo_docx(el))
-        elif el.tag == NS_W + "tbl":
-            for fila in el.iter(NS_W + "tr"):
-                lineas.append(" | ".join(" ".join(parrafo_docx(p) for p in c.iter(NS_W + "p")).strip()
-                                         for c in fila.findall(NS_W + "tc")))
-            lineas.append("")
+    if cuerpo is not None:
+        _elementos_docx(cuerpo, lineas)
     return lineas
 
 
@@ -1138,9 +1312,11 @@ def texto_xlsx(z):
 LARGO = 3000
 
 
-def nombre_libre(carpeta, nombre):
-    """El nombre, o nombre-2, -3..., si ya hay un archivo así en la carpeta."""
+def nombre_libre(carpeta, nombre, reservados=None):
+    """El nombre, o nombre-2, -3..., si ya hay un archivo así en la carpeta (o reservado en el lote)."""
     usados = {clave(x) for x in os.listdir(carpeta)} if os.path.isdir(carpeta) else set()
+    if reservados:
+        usados |= reservados
     base, ext = os.path.splitext(nombre)
     final, n = nombre, 2
     while clave(final) in usados:
@@ -1155,14 +1331,29 @@ def cmd_inbox(args):
         print("El inbox está vacío.")
         return
     destino = os.path.join(raiz, PROCESADOS, hoy())
+    reservados = set()
     print("En el inbox (%d):" % len(inbox))
     for r in inbox:
         ruta, ext = os.path.join(raiz, r), os.path.splitext(r)[1].lower()
-        texto = texto_de_archivo(ruta) if ext in OFFICE or ext in TEXTO else None
-        palabras = len(texto.split()) if texto else 0
-        tipo = (cuantos(palabras, "palabra", "palabras") + (", largo: al lector" if palabras > LARGO else "")
-                if texto is not None else (ext.lstrip(".") or "sin extensión") + ": al lector")
-        print('  %s · %s · origen: "%s (inbox, %s)"' % (r, tipo, nombre_libre(destino, r.rsplit("/", 1)[-1]), hoy()))
+        if ext in OFFICE:
+            texto, error = _leer_office(ruta, ext)
+            if error:
+                tipo = (ext.lstrip(".") + ": dañado o no es Office válido")
+            else:
+                palabras = len(texto.split()) if texto else 0
+                tipo = cuantos(palabras, "palabra", "palabras") + (", largo: al lector" if palabras > LARGO else "")
+        elif ext in TEXTO:
+            texto = leer_texto_con_respaldo(ruta)
+            if texto is None:
+                tipo = (ext.lstrip(".") or "archivo") + ": no es texto legible (al lector)"
+            else:
+                palabras = len(texto.split())
+                tipo = cuantos(palabras, "palabra", "palabras") + (", largo: al lector" if palabras > LARGO else "")
+        else:
+            tipo = (ext.lstrip(".") or "sin extensión") + ": al lector"
+        origen = nombre_libre(destino, r.rsplit("/", 1)[-1], reservados)
+        reservados.add(clave(origen))
+        print('  %s · %s · origen: "%s (inbox, %s)"' % (r, tipo, origen, hoy()))
 
 
 def cmd_procesado(args):
@@ -1174,13 +1365,16 @@ def cmd_procesado(args):
     if args.a and (rel.split("/")[0] not in CARPETAS_NOTAS or ".." in rel.split("/")):
         print("--a va a una carpeta de 01 a 05 (por ejemplo, 04_sources).")
         sys.exit(2)
-    salen = []
+    salen, vistos = [], set()
     for a in args.archivos:
         ruta = next((r for r in (os.path.join(raiz, a), os.path.join(raiz, "00_inbox", a)) if os.path.isfile(r)), None)
-        if not ruta or not os.path.realpath(ruta).startswith(inbox + os.sep):
+        real = os.path.realpath(ruta) if ruta else None
+        if not real or not real.startswith(inbox + os.sep):
             print("No está en 00_inbox/, y no moví nada: %s" % a)
             sys.exit(2)
-        salen.append(ruta)
+        if real not in vistos:
+            vistos.add(real)
+            salen.append(ruta)
     destino = os.path.join(raiz, rel)
     os.makedirs(destino, exist_ok=True)
     for ruta in salen:
@@ -1207,22 +1401,23 @@ RE_DIA = re.compile(r"^## (\d{4}-\d{2}-\d{2})\s*$")
 
 def entradas_bitacora(texto):
     """Lista de entradas: {fecha, hora, tipo, linea, bloque}."""
-    entradas, fecha, actual = [], "", None
+    entradas, fecha, actual, prev = [], "", None, ""
     for linea in (texto or "").split("\n"):
         m_dia, m_ent, m_hand = RE_DIA.match(linea), RE_ENTRADA.match(linea), RE_HANDOFF.match(linea)
-        if m_dia or m_ent or m_hand:
-            actual = None
         if m_dia:
+            actual = None
             fecha = m_dia.group(1)
-        elif m_ent:
-            entradas.append({"fecha": fecha, "hora": m_ent.group(1), "tipo": "entrada", "linea": m_ent.group(2),
-                             "bloque": [linea]})
         elif m_hand:
             actual = {"fecha": fecha, "hora": m_hand.group(1), "tipo": "handoff",
                       "linea": "Handoff · " + m_hand.group(2), "bloque": [linea]}
             entradas.append(actual)
+        elif m_ent and (actual is None or (prev == "" and " · " in m_ent.group(2))):
+            actual = None
+            entradas.append({"fecha": fecha, "hora": m_ent.group(1), "tipo": "entrada", "linea": m_ent.group(2),
+                             "bloque": [linea]})
         elif actual is not None:
             actual["bloque"].append(linea)
+        prev = linea.strip()
     return entradas
 
 
@@ -1231,7 +1426,10 @@ def cmd_bitacora(args):
     ruta = os.path.join(raiz, BITACORA)
     texto = leer_texto(ruta) or ""
     entradas = entradas_bitacora(texto)
-    if args.ultimas:
+    if args.ultimas is not None:
+        if args.ultimas <= 0:
+            print("--ultimas necesita un número mayor que 0.")
+            sys.exit(2)
         for e in entradas[-args.ultimas:]:
             print("%s %s · %s" % (e["fecha"], e["hora"], e["linea"]))
         if not entradas:
@@ -1268,7 +1466,8 @@ def cmd_bitacora(args):
     else:
         linea = " ".join(args.texto.split()) + (" **Sigue:** " + " ".join(args.sigue.split()) if args.sigue else "")
         ultima = nuevo.rstrip("\n").split("\n")[-1]
-        nuevo = nuevo.rstrip("\n") + ("\n" if RE_ENTRADA.match(ultima) else "\n\n") + "- %s · %s · %s\n" % (hora, autor, linea)
+        sep = "\n" if RE_ENTRADA.match(ultima) and entradas and entradas[-1]["tipo"] == "entrada" else "\n\n"
+        nuevo = nuevo.rstrip("\n") + sep + "- %s · %s · %s\n" % (hora, autor, linea)
         print("Bitácora: %s %s · %s" % (hoy(), hora, linea))
     escribir(ruta, nuevo)
     # Es lo último de cada flujo: aquí sale lo que quedó por corregir y si el tablero sigue igual
@@ -1296,13 +1495,14 @@ def cmd_ordenar(args):
 
 def main():
     resto = sys.argv[1:]
-    while resto[:1] and resto[0].startswith("--raiz"):
+    while resto[:1] and (resto[0].startswith("--raiz") or resto[0].startswith("--proyecto") or resto[0] == "-p"):
         resto = resto[1 if "=" in resto[0] else 2:]
     if resto[:1] and resto[0] in VIEJOS:
-        print("En brainme 4 no existe «%s»: usa %s." % (resto[0], VIEJOS[resto[0]]))
+        print("En brainme %s no existe «%s»: usa %s." % (VERSION.split(".")[0], resto[0], VIEJOS[resto[0]]))
         sys.exit(2)
     ap = argparse.ArgumentParser(prog="brainme", description="La herramienta del skill brainme.")
     ap.add_argument("--raiz", default=".", help="carpeta del proyecto (por defecto, la actual)")
+    ap.add_argument("-p", "--proyecto", help="en un multiproyecto, nombre, año/nombre, prefijo o contexto general")
     ap.add_argument("--version", action="version", version="brainme " + VERSION)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -1361,6 +1561,8 @@ def main():
     s.set_defaults(fn=cmd_ordenar)
 
     args = ap.parse_args()
+    if args.proyecto:
+        args.raiz = resolver_proyecto(args.raiz, args.proyecto)
     args.fn(args)
 
 

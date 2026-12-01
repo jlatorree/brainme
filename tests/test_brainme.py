@@ -342,7 +342,80 @@ class Proyecto(Base):
     def test_comandos_viejos(self):
         for viejo, nuevo in (("texto", "brainme leer"), ("verificar", "comprueba --todo"), ("guia", "references/"),
                              ("inventario", "brainme ordenar inventario"), ("mover", "brainme ordenar mover")):
-            self.assertIn(nuevo, self.brain(viejo, "x", codigo=2))
+            salida = self.brain(viejo, "x", codigo=2)
+            self.assertIn("En brainme 5", salida)
+            self.assertIn(nuevo, salida)
+
+    def test_regresiones_proyecto(self):
+        # 1) Colisión entre 00_inbox/ y 01_knowledge/: leer y jardin apuntan a la nota, no al inbox
+        self.escribir("00_inbox/aforo-del-taller.md", "Borrador viejo en el inbox.\n")
+        self.assertIn("=== 01_knowledge/aforo-del-taller.md", self.brain("leer", "aforo-del-taller"))
+        self.brain("jardin", "--hecho", "aforo-del-taller")
+        self.assertNotIn("[[aforo-del-taller]]", self.brain("jardin"))
+        os.remove(os.path.join(self.raiz, "00_inbox/aforo-del-taller.md"))
+
+        # 2) Últimas decisiones omite revertidas y usa fecha del frontmatter
+        self.escribir("02_decisions/decision-sala-roja.md", nota(
+            "decision", "Se usa la sala roja.", "[[aforo-del-taller]]", estado="tomada",
+            decidido_por='"la administradora"', reemplaza_a='"[[decision-sala]]"').replace("2026-01-10", "2026-02-20"))
+        self.escribir("02_decisions/decision-sala.md", NOTAS["02_decisions/decision-sala.md"].replace(
+            "estado: tomada", "estado: revertida"), viejo=False)
+        estado = self.brain("estado")
+        self.assertIn("Últimas decisiones: [[decision-sala-roja]] (2026-02-20)", estado)
+        self.assertNotIn("[[decision-sala]]", estado.split("Últimas decisiones:")[1].split("\n")[0])
+
+        # 3) jardin cita entre comillas los nombres con espacios
+        self.escribir("01_knowledge/precio por uso.md", nota("conocimiento", "Precio.", "[[decision-sala-roja]]"))
+        salida_jardin = self.brain("jardin")
+        self.assertIn("'precio por uso'", salida_jardin)
+
+        # 4) procesado deduplica argumentos repetidos e inbox distingue homónimos en subcarpetas
+        self.escribir("00_inbox/dup.md", "hola\n")
+        self.assertIn("dup.md -> .brainme/inbox-procesado/", self.brain("procesado", "dup.md", "00_inbox/dup.md"))
+        self.escribir("00_inbox/s1/acta.md", "uno\n")
+        self.escribir("00_inbox/s2/acta.md", "dos\n")
+        salida_inbox = self.brain("inbox")
+        self.assertIn('00_inbox/s1/acta.md · 1 palabra · origen: "acta.md (inbox, %s)"' % HOY, salida_inbox)
+        self.assertIn('00_inbox/s2/acta.md · 1 palabra · origen: "acta-2.md (inbox, %s)"' % HOY, salida_inbox)
+
+        # 5) .docx con <w:sdt>, .rtf con aviso de textutil y .txt en Windows-1252 / binario
+        w_ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        doc_sdt = os.path.join(self.raiz, "04_sources", "sdt.docx")
+        with zipfile.ZipFile(doc_sdt, "w") as z:
+            z.writestr("word/document.xml",
+                       '<w:document %s><w:body><w:sdt><w:sdtContent><w:p><w:r><w:t>Plazo 15 mayo</w:t></w:r></w:p>'
+                       '</w:sdtContent></w:sdt></w:body></w:document>' % w_ns)
+        self.assertIn("Plazo 15 mayo", self.brain("leer", "04_sources/sdt.docx"))
+        self.escribir("00_inbox/nota.rtf", r"{\rtf1\ansi Hola\par}")
+        with open(os.path.join(self.raiz, "00_inbox", "latin.txt"), "wb") as f:
+            f.write("Reunión de planificación: año 2026.\n".encode("cp1252"))
+        with open(os.path.join(self.raiz, "00_inbox", "binario.txt"), "wb") as f:
+            f.write(b"\xff\xfe\x00\x00binario")
+        inbox_fmt = self.brain("inbox")
+        self.assertIn("00_inbox/nota.rtf · rtf: al lector", inbox_fmt)
+        self.assertIn("00_inbox/latin.txt · 5 palabras", inbox_fmt)
+        self.assertIn("00_inbox/binario.txt · txt: no es texto legible", inbox_fmt)
+        self.assertIn("textutil", self.brain("leer", "00_inbox/nota.rtf"))
+        self.assertIn("Reunión de planificación", self.brain("leer", "00_inbox/latin.txt"))
+
+        # 6) Placeholder multilínea del cuerpo de templates/note.md detectado por comprueba
+        self.escribir("01_knowledge/wikilinks.md", nota("conocimiento", "W.", "[[decision-sala-roja]]", autor='"Ana P."'),
+                      viejo=False)
+        self.escribir("01_knowledge/cuerpo-plantilla.md",
+                      nota("conocimiento", "Resumen.",
+                           "<La idea, con lo necesario para entenderla sin abrir el original, enlazada a otras notas\n"
+                           "con [[wikilinks]]. En una decisión, también por qué y qué se descartó. En una pregunta,\n"
+                           "por qué importa y qué la resolvería.>", autor='"Ana P."'), viejo=False)
+        self.assertIn("Con texto de la plantilla sin llenar ni borrar (1): [[cuerpo-plantilla]]", self.brain("comprueba"))
+
+        # 7) Bitácora: --ultimas 0 se valida y el handoff no se trunca por viñetas '- HH:MM · ...'
+        self.assertIn("mayor que 0", self.brain("bitacora", "--ultimas", "0", codigo=2))
+        self.escribir(".brainme/handoff.md", "**Objetivo:** seguir.\n- 10:00 · Reunión\n**Siguiente paso:** enviar.\n")
+        self.brain("bitacora", "--handoff", ".brainme/handoff.md")
+        self.assertIn("**Siguiente paso:** enviar.", self.brain("bitacora", "--handoff-ultimo"))
+        self.brain("bitacora", "Retomé el trabajo")
+        self.assertIn("**Siguiente paso:** enviar.", self.brain("bitacora", "--handoff-ultimo"))
+        self.assertIn("Retomé el trabajo", self.brain("bitacora", "--ultimas", "1"))
 
 
 class Multiproyecto(Base):
@@ -361,11 +434,18 @@ class Multiproyecto(Base):
         self.assertIn("sus reglas comunes están en `../AGENTS.md`", self.leer("general/AGENTS.md"))
         self.assertIn("Un proyecto de una carpeta multiproyecto necesita --prefijo",
                       self.brain("crear", "proyectos/2026/acme", codigo=2))
-        self.assertIn("cada proyecto va en proyectos/<año>/", self.brain("crear", "acme", codigo=2))
+        self.assertIn("cada proyecto va en proyectos/<proyecto> o proyectos/<año>/<proyecto>",
+                      self.brain("crear", "acme", codigo=2))
+        self.assertIn("cada proyecto va en proyectos/<proyecto>", self.brain("crear", "proyectos/2026", codigo=2))
         self.brain("crear", "proyectos/2026/acme", "--prefijo", "acme", "--trata", "Precios de Acme")
         ficha = self.leer("proyectos/2026/acme/AGENTS.md")
         self.assertIn("- **Estado:** activo\n- **Prefijo de notas:** `acme-`", ficha)
         self.assertIn("están en `../../../AGENTS.md`", ficha)  # Codex y Antigravity no leen la carpeta de arriba
+        # También sin subcarpeta de año: proyectos/<proyecto>/
+        self.brain("crear", "proyectos/beta", "--prefijo", "bet", "--trata", "Producto Beta")
+        ficha_beta = self.leer("proyectos/beta/AGENTS.md")
+        self.assertIn("- **Estado:** activo\n- **Prefijo de notas:** `bet-`", ficha_beta)
+        self.assertIn("están en `../../AGENTS.md`", ficha_beta)
         self.assertIn("ya es multiproyecto", self.brain("crear", "--multiproyecto"))
 
     def test_panorama_y_proyecto(self):
@@ -375,11 +455,12 @@ class Multiproyecto(Base):
         ficha = self.leer("proyectos/2025/viejo/AGENTS.md").replace("**Estado:** activo", "**Estado:** cerrado 2025-12-01")
         self.escribir("proyectos/2025/viejo/AGENTS.md", ficha)
         self.brain("bitacora", "Abrí el proyecto", "--sigue", "Llamar al cliente", raiz=p)
-        salida = self.brain("estado")
-        self.assertIn("Carpeta multiproyecto: taller · contexto general: general/", salida)
-        self.assertIn("- 2026/acme · Precios de Acme", salida)
-        self.assertIn("Abrí el proyecto", salida)
-        self.assertIn("Cerrados (1): 2025/viejo", salida)
+        panorama = self.brain("estado")
+        self.assertIn("Carpeta multiproyecto: taller · contexto general: general/", panorama)
+        self.assertIn("- 2026/acme · Precios de Acme", panorama)
+        self.assertIn("prefijo acme-", panorama)
+        self.assertIn("Abrí el proyecto", panorama)
+        self.assertIn("Cerrados (1): 2025/viejo (viejo-)", panorama)
         # En el proyecto: los enlaces al contexto general funcionan, y las notas llevan el prefijo
         self.escribir("general/01_knowledge/metodo-de-entrevistas.md", nota("conocimiento", "Método.", "Cinco preguntas."))
         self.escribir("01_knowledge/acme-cliente.md", nota("conocimiento", "Paga 3,400.", "Usa [[metodo-de-entrevistas]]."),
@@ -390,10 +471,65 @@ class Multiproyecto(Base):
         self.assertIn("Sin el prefijo acme- (1): [[sin-prefijo]]", salida)
         self.assertIn("prefijo acme-", self.brain("estado", raiz=p))
         self.assertIn("En el contexto general (general/)", self.brain("buscar", "metodo entrevistas", raiz=p))
+        # crear rechaza prefijos inválidos o duplicados y leer abre notas del contexto general
+        self.assertIn("sin espacios", self.brain("crear", "proyectos/2026/malo", "--prefijo", "mi proj", codigo=2))
+        self.assertIn("ya lo usa 2026/acme", self.brain("crear", "proyectos/2026/otro", "--prefijo", "acme", codigo=2))
+        self.escribir("general/01_knowledge/metodo-de-entrevistas.md",
+                      nota("conocimiento", "Método.", "Cinco preguntas.", origen='"guia.md (inbox, 2026-01-10)"'))
+        self.escribir("general/.brainme/inbox-procesado/2026-01-10/guia.md", "Original de la guía.\n")
+        leido = self.brain("leer", "--original", "metodo-de-entrevistas", raiz=p)
+        self.assertIn("=== general/01_knowledge/metodo-de-entrevistas.md", leido)
+        self.assertIn("Original de la guía.", leido)
+        self.escribir("general/02_decisions/decision-v1.md",
+                      nota("decision", "Formato viejo.", "Formato Word. [[metodo-de-entrevistas]]",
+                           estado="revertida", decidido_por='"equipo"'))
+        self.escribir("general/02_decisions/decision-v2.md",
+                      nota("decision", "Formato nuevo.", "Formato Markdown. [[metodo-de-entrevistas]]",
+                           estado="tomada", decidido_por='"equipo"', reemplaza_a='"[[decision-v1]]"'))
+        busq_g = self.brain("buscar", "formato", raiz=p)
+        self.assertIn("[[decision-v1]] [revertida, reemplazada por [[decision-v2]]]", busq_g)
+        self.assertLess(busq_g.index("[[decision-v2]]"), busq_g.index("[[decision-v1]]"))
 
+    def test_proyecto_plano_y_selector(self):
+        self.brain("crear", "proyectos/beta", "--prefijo", "bet-", "--trata", "Proyecto continuo")
+        self.brain("crear", "proyectos/2026/acme", "--prefijo", "acm-", "--trata", "Precios de Acme")
+        self.brain("crear", "proyectos/2025/dup", "--prefijo", "d25-")
+        self.brain("crear", "proyectos/2026/dup", "--prefijo", "d26-")
 
-if __name__ == "__main__":
-    unittest.main()
+        # El panorama lista proyectos planos y por año juntos, y rechaza prefijo repetido con un proyecto plano
+        pan = self.brain("estado")
+        self.assertIn("- beta · Proyecto continuo · prefijo bet-", pan)
+        self.assertIn("- 2026/acme · Precios de Acme · prefijo acm-", pan)
+        self.assertIn("ya lo usa beta", self.brain("crear", "proyectos/otro", "--prefijo", "bet", codigo=2))
+
+        # Desde la raíz, -p selecciona por nombre, año/nombre, prefijo o general
+        est_beta = self.brain("-p", "beta", "estado")
+        self.assertIn("Proyecto: beta · carpeta multiproyecto taller · prefijo bet- · ruta proyectos/beta", est_beta)
+        self.assertIn("ruta proyectos/2026/acme", self.brain("-p", "acm", "estado"))
+        self.assertIn("ruta proyectos/2026/acme", self.brain("-p", "acm-", "estado"))
+        self.assertIn("ruta proyectos/2026/acme", self.brain("-p", "2026/acme", "estado"))
+        self.assertIn("su contexto general · ruta general", self.brain("-p", "general", "estado"))
+
+        # Flujo real desde la raíz con -p: bitácora, notas, leer y ordenar inventario
+        self.escribir("proyectos/beta/01_knowledge/bet-tarifa.md",
+                      nota("conocimiento", "Tarifa base.", "Cuesta 100. [[bet-otra]]", autor='"Ana P."'), viejo=False)
+        self.escribir("proyectos/beta/01_knowledge/bet-otra.md",
+                      nota("conocimiento", "Otra.", "Ver [[bet-tarifa]].", autor='"Ana P."'), viejo=False)
+        self.assertIn("[[bet-tarifa]]", self.brain("-p", "beta", "buscar", "tarifa"))
+        self.assertIn("=== 01_knowledge/bet-tarifa.md", self.brain("-p", "beta", "leer", "bet-tarifa"))
+        self.brain("-p", "beta", "bitacora", "Avancé desde la raíz", "--sigue", "Enviar propuesta")
+        self.assertIn("Avancé desde la raíz", self.leer("proyectos/beta/bitacora.md"))
+        self.escribir("proyectos/beta/suelta.md", "# Suelta\n")
+        self.assertIn("1 por ordenar", self.brain("-p", "beta", "ordenar", "inventario"))
+
+        # Ambigüedad, proyecto inexistente y uso fuera de multiproyecto
+        self.assertIn("Varios proyectos coinciden", self.brain("-p", "dup", "estado", codigo=2))
+        self.assertIn("ruta proyectos/2026/dup", self.brain("-p", "2026/dup", "estado"))
+        self.assertIn("No encuentro el proyecto", self.brain("-p", "fantasma", "estado", codigo=2))
+        solo = os.path.join(self.tmp.name, "solo")
+        os.makedirs(solo)
+        self.brain("crear", "--trata", "Solo", raiz=solo)
+        self.assertIn("solo se usa dentro de una carpeta multiproyecto", self.brain("-p", "beta", "estado", raiz=solo, codigo=2))
 
 
 class Ordenar(Base):
@@ -506,6 +642,45 @@ class Ordenar(Base):
         self.brain("crear", "--multiproyecto", raiz=multi)
         self.assertIn("raíz de una carpeta multiproyecto", self.brain("ordenar", "inventario", raiz=multi, codigo=2))
 
+    def test_regresiones_ordenar(self):
+        # 1) deshacer funciona aunque la carpeta del proyecto contenga 'orden-'
+        con_orden = os.path.join(self.tmp.name, "orden-clientes")
+        os.makedirs(con_orden)
+        self.brain("crear", "--trata", "Clientes", raiz=con_orden)
+        self.escribir("Notas/a.md", "# A\n", raiz=con_orden)
+        self.escribir(".brainme/p.json", json.dumps({"movimientos": [{"de": "Notas/a.md", "a": "01_knowledge/a.md"}]}),
+                      raiz=con_orden)
+        self.brain("ordenar", "mover", "--plan", ".brainme/p.json", raiz=con_orden)
+        self.assertIn("Archivos movidos: 1", self.brain("ordenar", "deshacer", raiz=con_orden))
+        self.assertTrue(os.path.isfile(os.path.join(con_orden, "Notas/a.md")))
+
+        # 2) deshacer --registro inexistente y JSON con forma inválida dan código 2 sin traceback
+        self.assertIn("No pude leer el registro", self.brain("ordenar", "deshacer", "--registro", "no-existe.json", codigo=2))
+        self.escribir(".brainme/lista.json", "[]")
+        self.assertIn("objeto JSON", self.brain("ordenar", "mover", "--plan", ".brainme/lista.json", codigo=2))
+        self.assertIn("objeto JSON", self.brain("ordenar", "resumenes", "--poner", ".brainme/lista.json", codigo=2))
+
+        # 3) plan con mismo 'de' repetido se rechaza
+        self.escribir(".brainme/dup.json", json.dumps({"movimientos": [
+            {"de": "Ideas/ideas.md", "a": "01_knowledge/a.md"}, {"de": "Ideas/ideas.md", "a": "02_decisions/b.md"}]}))
+        self.assertIn("Archivo repetido", self.brain("ordenar", "mover", "--plan", ".brainme/dup.json", codigo=2))
+
+        # 4) respaldo ignora symlinks rotos y node_modules
+        os.symlink("/no/existe/jamas", os.path.join(self.raiz, "roto.md"))
+        self.escribir("node_modules/pkg/index.js", "x\n")
+        salida_resp = self.brain("ordenar", "respaldo")
+        self.assertIn("Respaldo creado", salida_resp)
+        zips = sorted(os.listdir(os.path.join(self.raiz, ".brainme/respaldos")))
+        with zipfile.ZipFile(os.path.join(self.raiz, ".brainme/respaldos", zips[-1])) as z:
+            self.assertFalse(any("node_modules" in n for n in z.namelist()))
+        os.unlink(os.path.join(self.raiz, "roto.md"))
+
+        # 5) wikilinks reconoce links markdown con paréntesis en el nombre
+        self.escribir("Notas/indice.md", "Ver [doc](nota_(2026).md).\n")
+        self.escribir("Notas/nota_(2026).md", "# Nota 2026\n")
+        self.assertIn("convertidos a wikilinks: 2", self.brain("ordenar", "wikilinks"))
+        self.assertIn("[[nota_(2026)|doc]]", self.leer("Notas/indice.md"))
+
 
 class Instalar(unittest.TestCase):
     def test_instalar_y_quitar(self):
@@ -524,3 +699,7 @@ class Instalar(unittest.TestCase):
             self.assertFalse(os.path.lexists(os.path.join(casa, ".agents/skills/brainme")))
             os.makedirs(os.path.join(casa, ".agents/skills/brainme"))  # una carpeta propia no se toca
             self.assertIn("no es un enlace de brainme", correr())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -98,7 +98,7 @@ que el usuario aprobó.
 
 Lee `references/handoff.md` y síguelo.
 
-### Multiproyecto ("nuevo proyecto", "cómo van los proyectos", "lleva esto al contexto general", "cierra el proyecto")
+### Multiproyecto ("nuevo proyecto", "cómo van los proyectos", "trabaja en ...", "lleva esto al contexto general", "cierra el proyecto")
 
 Lee `references/multiproyecto.md` y sigue su parte.
 

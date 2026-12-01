@@ -31,6 +31,7 @@ reglas.
 | "ordena esta carpeta" | Si ya tenías trabajo, lo pone en la estructura sin romper los enlaces, con respaldo y deshacer. |
 | "ayúdame con un handoff" | Guarda lo pendiente y abre una sesión nueva que sigue desde ahí. |
 | "nuevo proyecto: …" | En una carpeta multiproyecto, abre un proyecto con su ficha. |
+| "trabaja en …" | En una carpeta multiproyecto, entra a un proyecto (o al contexto general) desde la raíz, sin abrir otra ventana. |
 
 ## Requisitos
 

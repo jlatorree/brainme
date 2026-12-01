@@ -44,7 +44,7 @@ CATEGORIAS = {
 }
 
 RE_WIKI = re.compile(r"(!?)\[\[([^\[\]]+?)\]\]")
-RE_MDLINK = re.compile(r"(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\((<[^>]+>|[^)\s]+)((?:\s+\"[^\"]*\")?)\)")
+RE_MDLINK = re.compile(r"(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\((<[^>]+>|(?:[^()\s]+|\([^()\s]*\))+)((?:\s+\"[^\"]*\")?)\)")
 RE_ESQUEMA = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:")
 RE_FENCE = re.compile(r"^\s*(```|~~~)")
 RE_INLINE_CODE = re.compile(r"(`+)(.+?)\1")
@@ -509,22 +509,33 @@ def cmd_respaldo(args):
     hacer_respaldo(os.path.abspath(args.raiz))
 
 
+def _ruta_unica(carpeta, base, ext):
+    destino = os.path.join(carpeta, base + ext)
+    n = 2
+    while os.path.exists(destino):
+        destino = os.path.join(carpeta, "%s-%d%s" % (base, n, ext))
+        n += 1
+    return destino
+
+
 def hacer_respaldo(raiz):
     """Zip de todo el proyecto en .brainme/respaldos/. Lo hacen solos mover y wikilinks antes de
     cambiar nada."""
     carpeta = os.path.join(raiz, ".brainme", "respaldos")
     os.makedirs(carpeta, exist_ok=True)
-    destino = os.path.join(carpeta, "respaldo-%s.zip" % ahora())
+    destino = _ruta_unica(carpeta, "respaldo-%s" % ahora(), ".zip")
     n = 0
     with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
         for d, carpetas, archivos in os.walk(raiz):
             rel_d = os.path.relpath(d, raiz)
             carpetas[:] = [c for c in carpetas
-                           if not (rel_d == "." and c in {".brainme", "graphify-out", ".git", ".trash"})]
+                           if c != "node_modules" and not (rel_d == "." and c in {".brainme", "graphify-out", ".git", ".trash"})]
             for a in archivos:
                 if a.lower() in IGNORAR_ARCHIVOS:
                     continue
                 ruta = os.path.join(d, a)
+                if not os.path.isfile(ruta):
+                    continue
                 z.write(ruta, os.path.relpath(ruta, raiz))
                 n += 1
     print("Respaldo creado: %s (%d archivos, %.1f MB)" % (os.path.relpath(destino, raiz), n, os.path.getsize(destino) / 1e6))
@@ -595,10 +606,16 @@ def ejecutar_movimientos(raiz, movimientos, comun=None, etiqueta="orden"):
     mapa, errores, extras = {}, [], {}
     destinos = {}
     for mv in movimientos:
+        if not isinstance(mv, dict) or not isinstance(mv.get("de"), str) or not isinstance(mv.get("a"), str):
+            errores.append("Movimiento inválido (debe tener «de» y «a»): %r" % (mv,))
+            continue
         de = nfc(mv["de"]).strip("/")
         real = viejo.existe(de)
         if not real:
             errores.append("No existe: %s" % de)
+            continue
+        if real in mapa:
+            errores.append("Archivo repetido en el plan: %s" % real)
             continue
         a = nfc(mv["a"])
         if a.endswith("/") or a == "":
@@ -763,7 +780,7 @@ def ejecutar_movimientos(raiz, movimientos, comun=None, etiqueta="orden"):
     }
     carpeta = os.path.join(raiz, ".brainme", "registros")
     os.makedirs(carpeta, exist_ok=True)
-    ruta_reg = os.path.join(carpeta, "%s-%s.json" % (etiqueta, registro["fecha"]))
+    ruta_reg = _ruta_unica(carpeta, "%s-%s" % (etiqueta, registro["fecha"]), ".json")
     with open(ruta_reg, "w", encoding="utf-8") as f:
         json.dump(registro, f, ensure_ascii=False, indent=1)
     registro["ruta_registro"] = ruta_reg
@@ -799,7 +816,14 @@ def cmd_mover(args):
     except (OSError, ValueError) as e:
         print("No pude leer el plan %s: %s" % (args.plan, e))
         sys.exit(2)
-    comun = dict(plan.get("frontmatter_comun") or {})
+    if not isinstance(plan, dict) or not isinstance(plan.get("movimientos", []), list):
+        print("El plan %s debe ser un objeto JSON con una lista «movimientos»." % args.plan)
+        sys.exit(2)
+    comun_raw = plan.get("frontmatter_comun") or {}
+    if not isinstance(comun_raw, dict):
+        print("En %s, «frontmatter_comun» debe ser un objeto JSON." % args.plan)
+        sys.exit(2)
+    comun = dict(comun_raw)
     reg = ejecutar_movimientos(raiz, plan.get("movimientos", []), comun, "orden")
     informar_movimiento(reg)
 
@@ -816,13 +840,22 @@ def cmd_deshacer(args):
             print("No hay ningún orden que deshacer.")
             return
         ruta = os.path.join(carpeta, regs[-1])
-    with open(ruta, encoding="utf-8") as f:
-        reg = json.load(f)
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            reg = json.load(f)
+    except (OSError, ValueError) as e:
+        print("No pude leer el registro %s: %s" % (args.registro or ruta, e))
+        sys.exit(2)
+    if not isinstance(reg, dict) or not isinstance(reg.get("movimientos"), list):
+        print("El registro %s no tiene una lista «movimientos»." % (args.registro or ruta))
+        sys.exit(2)
     inverso = [{"de": m["a"], "a": m["de"]} for m in reversed(reg["movimientos"])]
     nuevo = ejecutar_movimientos(raiz, inverso, None, "deshacer")
     informar_movimiento(nuevo)
     if not nuevo.get("errores"):
-        os.rename(ruta, ruta.replace("orden-", "deshecho-orden-"))
+        carpeta_reg, nombre_reg = os.path.split(ruta)
+        if nombre_reg.startswith("orden-"):
+            os.rename(ruta, os.path.join(carpeta_reg, "deshecho-" + nombre_reg))
         print("Nota: el frontmatter que se agregó al ordenar se conserva (no molesta).")
 
 
@@ -917,6 +950,9 @@ def cmd_resumenes(args):
                 resumenes = json.load(f)
         except (OSError, ValueError) as e:
             print("No pude leer %s: %s" % (args.poner, e))
+            sys.exit(2)
+        if not isinstance(resumenes, dict):
+            print("El archivo %s debe ser un objeto JSON {nota: resumen}." % args.poner)
             sys.exit(2)
         escritos, tenian, malos = 0, 0, []
         for rel, resumen in resumenes.items():

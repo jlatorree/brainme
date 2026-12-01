@@ -2,9 +2,9 @@
 
 ```
 <carpeta multiproyecto>/
-  AGENTS.md                     sección ## brainme · multiproyecto: reglas comunes
-  general/                      contexto general: un proyecto brainme con lo que sirve a todos
-  proyectos/<año>/<proyecto>/   un proyecto brainme por carpeta, con su ficha y su prefijo
+  AGENTS.md                                        sección ## brainme · multiproyecto: reglas comunes
+  general/                                         contexto general: un proyecto brainme con lo que sirve a todos
+  proyectos/<proyecto>/  o  proyectos/<año>/<p>/   un proyecto brainme por carpeta, con su ficha y su prefijo
 ```
 
 El `AGENTS.md` de la raíz tiene las reglas comunes, y el de cada proyecto dice dónde está,
@@ -29,20 +29,36 @@ sección de brainme se cambia solo con su OK.
 
 ## Nuevo proyecto ("nuevo proyecto: ...")
 
-**Terminado cuando:** `proyectos/<año>/<carpeta>/` tiene su `AGENTS.md` con la ficha llena
-con lo que se sabe hoy, y la sesión nueva en esa carpeta quedó abierta (o el usuario tiene
-la frase para abrirla).
+**Terminado cuando:** `proyectos/<carpeta>/` (o `proyectos/<año>/<carpeta>/`) tiene su
+`AGENTS.md` con la ficha llena con lo que se sabe hoy, y quedó listo para seguir ahí (en esta
+sesión con `-p` o en una sesión nueva en su carpeta).
 
 1. Acuerda con el usuario el nombre de la carpeta (minúsculas, guiones, sin tildes) y un
    prefijo corto para sus notas, distinto de los que ya se usan (`brainme estado` en la
-   raíz los muestra).
-2. `brainme crear proyectos/<año en curso>/<carpeta> --prefijo <prefijo> --trata "<de qué
-   trata>"`, con la ruta desde la raíz de la carpeta multiproyecto.
+   raíz los muestra). Si la carpeta ya agrupa proyectos por año (o el usuario lo prefiere),
+   usa `proyectos/<año>/<carpeta>`; si no, `proyectos/<carpeta>`.
+2. `brainme crear proyectos/<carpeta> --prefijo <prefijo> --trata "<de qué trata>"` (o
+   `proyectos/<año>/<carpeta>`), desde la raíz de la carpeta multiproyecto.
 3. Llena la ficha (`## Proyecto` de su `AGENTS.md`) con lo que el usuario sabe hoy, y en
    su tablero el objetivo y el primer paso.
-4. Abre una sesión nueva en esa carpeta con el primer mensaje `brainme`: con la
-   herramienta para iniciar sesiones si la tienes, o dile al usuario que abra una sesión de su agente
-   ahí y escriba `brainme`.
+4. Sigue en él desde esta misma sesión (`brainme -p <carpeta> ...`, ver "Trabajar desde la
+   raíz"), o abre una sesión nueva en su carpeta si el usuario prefiere sesiones separadas.
+
+## Trabajar desde la raíz ("trabaja en <proyecto>", "en <proyecto> ...")
+
+Permite trabajar en cualquier proyecto (o en el contexto general) sin cambiar de ventana ni
+reabrir el agente en otra carpeta.
+
+1. Corre `brainme -p <proyecto> estado` (acepta nombre de carpeta, `<año>/<carpeta>`,
+   prefijo o `general`). La primera línea indica la ruta del proyecto (`ruta ...`).
+2. Lee `<ruta>/AGENTS.md` y `<ruta>/tablero.md`: al estar abierto en la raíz, no vienen
+   cargados.
+3. Corre todos los comandos de la sesión con `-p <proyecto>` (`brainme -p <proyecto> buscar`,
+   `leer`, `inbox`, `procesado`, `comprueba`, `jardin`, `bitacora`, `ordenar`) y escribe las
+   notas dentro de `<ruta>/`.
+4. Mantén **una sesión, un proyecto**: si el usuario pide cambiar a otro proyecto en la misma
+   sesión, cierra primero el actual en su bitácora (y si la sesión ya va larga, sugiere abrir
+   una nueva).
 
 ## Panorama ("cómo van los proyectos")
 
