@@ -29,6 +29,7 @@ reglas.
 | "haz un informe de…" | Lo arma con las notas y dice qué es supuesto. |
 | "revisa las notas" | Relee las notas contra sus originales, por tandas, y te propone cómo arreglar lo que cambió, lo suelto y lo duplicado. |
 | "ordena esta carpeta" | Si ya tenías trabajo, lo pone en la estructura sin romper los enlaces, con respaldo y deshacer. |
+| "adapta este proyecto" | Migra un proyecto (o multiproyecto completo) de Claude Code / versiones anteriores a `AGENTS.md` sin perder reglas ni archivos. |
 | "ayúdame con un handoff" | Guarda lo pendiente y abre una sesión nueva que sigue desde ahí. |
 | "nuevo proyecto: …" | En una carpeta multiproyecto, abre un proyecto con su ficha. |
 | "trabaja en …" | En una carpeta multiproyecto, entra a un proyecto (o al contexto general) desde la raíz, sin abrir otra ventana. |
@@ -68,8 +69,10 @@ Deja un enlace a esta carpeta en `~/.agents/skills/` (Codex) y en `~/.gemini/con
 
 - Las instrucciones de cada proyecto van en `AGENTS.md`, que leen Codex y Antigravity.
   `CLAUDE.md` tiene solo dos líneas que lo importan, con el tablero, para Claude Code.
-- Un proyecto de brainme 4 (instrucciones en `CLAUDE.md`) sigue funcionando; al configurarlo
-  de nuevo, brainme pasa su sección a `AGENTS.md`.
+- Un proyecto que solo funcionaba con Claude Code (brainme 2–4, multiproyecto antiguo o una
+  carpeta con `CLAUDE.md`) se adapta en un paso diciendo **"adapta este proyecto"** (o
+  corriendo `brainme adaptar`): pasa las instrucciones a `AGENTS.md` y deja `CLAUDE.md`
+  importándolas, para que Claude Code, Codex y Antigravity trabajen igual.
 - Los ayudantes que leen documentos largos y escriben resúmenes son subagentes. Si tu agente
   no los lanza, la sesión principal hace ese trabajo.
 - `/brainme:handoff` existe solo en Claude Code. En los otros, pide "ayúdame con un handoff".
@@ -95,9 +98,9 @@ bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 | Archivo | Rol |
 | --- | --- |
 | `SKILL.md` | El skill: flujos y cómo se escriben las notas. |
-| `references/` | Configurar, inbox, jardín, ordenar, handoff, multiproyecto y redacción. |
+| `references/` | Configurar, adaptar, inbox, jardín, ordenar, handoff, multiproyecto y redacción. |
 | `templates/` | Nota, tablero e instrucciones (`AGENTS.md`) de proyecto y de carpeta multiproyecto. |
-| `scripts/brainme.py` | Once comandos: estado, buscar, leer, inbox, procesado, comprueba, jardín, bitácora, autor, crear y ordenar. Python 3, sin dependencias. Lee el proyecto y no mueve ni reescribe notas. |
+| `scripts/brainme.py` | Doce comandos: estado, buscar, leer, inbox, procesado, comprueba, jardín, bitácora, autor, crear, adaptar y ordenar. Python 3, sin dependencias. Lee el proyecto y no mueve ni reescribe notas. |
 | `scripts/instalar.py` | Instala el skill en Codex y Antigravity. |
 | `scripts/ordenar.py` | Lo único que mueve archivos o les escribe: ordena una carpeta con avance previo según un plan aprobado, corrige los enlaces, permite deshacer y pone los resúmenes que faltan. |
 | `agents/lector.md` | Ayudante que lee documentos largos. |

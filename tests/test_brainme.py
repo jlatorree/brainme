@@ -682,6 +682,118 @@ class Ordenar(Base):
         self.assertIn("[[nota_(2026)|doc]]", self.leer("Notas/indice.md"))
 
 
+class Adaptar(Base):
+    def test_proyecto_claude_code_de_brainme_antiguo(self):
+        self.escribir("CLAUDE.md",
+                      "# Mi proyecto\n\nReglas propias del cliente.\n\n```python\n@decorator\ndef f(): pass\n```\n\n"
+                      "@docs/estilo.md\n\n## brainme\n\n"
+                      "**Proyecto:** taller · **De qué trata:** Algo · **Configurado con brainme:** 2026-01-01 · **Versión:** 4.2.1\n\n"
+                      "Lo vigente del proyecto está en su tablero: @tablero.md\n")
+        self.escribir("00_inbox/archive/acta.md", "Acta vieja.\n")
+        self.escribir("graphify-out/GRAPH_REPORT.md", "Grafo viejo.\n")
+
+        # --revisar no toca nada
+        antes = self.huellas()
+        previa = self.brain("adaptar", "--revisar")
+        self.assertIn("Vista previa", previa)
+        self.assertIn("00_inbox/archive/", previa)
+        self.assertEqual(self.huellas(), antes)
+
+        # adaptar mueve todas las reglas a AGENTS.md y deja CLAUDE.md como puente con @docs/estilo.md
+        salida = self.brain("adaptar")
+        self.assertIn("Adapté taller a brainme 5.0.0", salida)
+        self.assertIn("00_inbox/archive/", salida)
+        self.assertIn("graphify-out", salida)
+        agents = self.leer("AGENTS.md")
+        self.assertIn("Reglas propias del cliente.", agents)
+        self.assertIn("@decorator", agents)
+        self.assertIn("**Versión:** 5.0.0", agents)
+        self.assertIn("`tablero.md`: si no lo tienes cargado", agents)
+        self.assertIn("Lee también `docs/estilo.md`", agents)
+        self.assertEqual(self.leer("CLAUDE.md"), "@AGENTS.md\n@tablero.md\n@docs/estilo.md\n")
+        self.assertTrue(os.path.isfile(os.path.join(self.raiz, "tablero.md")))
+        self.assertTrue(os.path.isfile(os.path.join(self.raiz, "00_inbox/archive/acta.md")))  # no borra nada
+
+        # Idempotente: segunda corrida no cambia nada
+        despues = self.huellas()
+        self.assertIn("no hace falta cambiar nada", self.brain("adaptar"))
+        self.assertEqual(self.huellas(), despues)
+
+    def test_multiproyecto_espacio_antiguo_en_cascada(self):
+        self.escribir("CLAUDE.md",
+                      "# Estudio\n\nReglas del estudio.\n\n## brainme · espacio\n\n"
+                      "Espacio gestionado con el skill **brainme** (invócalo al empezar cada sesión): un contexto general.\n\n"
+                      "**Espacio:** Estudio · **De qué trata:** Consultoría · **Contexto general:** `general/` · **Versión:** 3.2.0\n\n"
+                      "- **Qué manda:** este archivo, luego el `CLAUDE.md` del proyecto, luego el pedido.\n\n"
+                      "### Ficha de cada proyecto\n\n- **Estado:** activo\n- **Prefijo de notas:**\n")
+        self.escribir("general/CLAUDE.md",
+                      "# general\n\n## brainme\n\n**Proyecto:** general · **De qué trata:** Común · **Versión:** 3.2.0\n")
+        self.escribir("proyectos/2026/acme/CLAUDE.md",
+                      "# acme\n\nRegla de Acme.\n\n## brainme\n\n"
+                      "**Proyecto:** acme · **De qué trata:** Precios · **Versión:** 3.2.0\n\n"
+                      "## Proyecto\n\n- **Estado:** activo\n- **Prefijo de notas:** `acm-`\n")
+
+        # También verifica que crear dentro de un subproyecto viejo no falle pidiendo --prefijo
+        sub = os.path.join(self.raiz, "proyectos/2026/acme")
+        self.assertIn("Vista previa", self.brain("adaptar", "--revisar"))
+
+        # Adapta raíz + general + proyectos/2026/acme en un solo paso
+        salida = self.brain("adaptar")
+        self.assertIn("3 carpetas", salida)
+        raiz_agents = self.leer("AGENTS.md")
+        self.assertIn("## brainme · multiproyecto", raiz_agents)
+        self.assertIn("**Multiproyecto:** Estudio", raiz_agents)
+        self.assertIn("luego el `AGENTS.md` del proyecto", raiz_agents)
+        self.assertIn("Reglas del estudio.", raiz_agents)
+        self.assertEqual(self.leer("CLAUDE.md"), "@AGENTS.md\n")
+
+        gen_agents = self.leer("general/AGENTS.md")
+        self.assertIn("../AGENTS.md", gen_agents)
+        self.assertIn("tablero.md", gen_agents)
+        self.assertEqual(self.leer("general/CLAUDE.md"), "@AGENTS.md\n@tablero.md\n")
+
+        acme_agents = self.leer("proyectos/2026/acme/AGENTS.md")
+        self.assertIn("Regla de Acme.", acme_agents)
+        self.assertIn("../../../AGENTS.md", acme_agents)
+        self.assertIn("tablero.md", acme_agents)
+        self.assertIn("- **Prefijo de notas:** `acm-`", acme_agents)
+        self.assertEqual(self.leer("proyectos/2026/acme/CLAUDE.md"), "@AGENTS.md\n@tablero.md\n")
+
+        # Todo funciona con estado y -p después de migrar, y repetir adaptar es idempotente
+        self.assertIn("- 2026/acme · Precios · prefijo acm-", self.brain("estado"))
+        self.assertIn("ruta proyectos/2026/acme", self.brain("-p", "acme", "estado"))
+        self.assertIn("no hace falta cambiar nada", self.brain("adaptar"))
+        self.assertIn("ya tenía AGENTS.md con brainme", self.brain("crear", raiz=sub))
+
+    def test_proyecto_claude_sin_brainme_y_migracion_parcial_y_vacio(self):
+        # 1) Proyecto con CLAUDE.md normal (sin ## brainme)
+        self.escribir("CLAUDE.md", "# App\n\nResponder siempre en español.\n")
+        self.escribir("notas.md", "# Mis apuntes\n")
+        self.brain("adaptar", "--trata", "App móvil")
+        agents = self.leer("AGENTS.md")
+        self.assertIn("Responder siempre en español.", agents)
+        self.assertIn("## brainme", agents)
+        self.assertIn("**De qué trata:** App móvil", agents)
+        self.assertEqual(self.leer("CLAUDE.md"), "@AGENTS.md\n@tablero.md\n")
+        self.assertTrue(os.path.isfile(os.path.join(self.raiz, "notas.md")))
+
+        # 2) Proyecto parcialmente migrado con brainme crear (quedaron reglas en CLAUDE.md)
+        parcial = os.path.join(self.tmp.name, "parcial")
+        self.escribir("CLAUDE.md", "# Parcial\n\nReglas viejas.\n\n## brainme\n\n**Proyecto:** parcial\n", raiz=parcial)
+        self.brain("crear", raiz=parcial)
+        self.assertIn("Reglas viejas.", self.leer("CLAUDE.md", parcial))
+        self.brain("adaptar", raiz=parcial)
+        agents_p = self.leer("AGENTS.md", parcial)
+        self.assertIn("Reglas viejas.", agents_p)
+        self.assertEqual(agents_p.count("## brainme"), 1)
+        self.assertEqual(self.leer("CLAUDE.md", parcial), "@AGENTS.md\n@tablero.md\n")
+
+        # 3) Carpeta vacía
+        vacia = os.path.join(self.tmp.name, "vacia")
+        os.makedirs(vacia)
+        self.assertIn("usa brainme crear", self.brain("adaptar", raiz=vacia, codigo=2))
+
+
 class Instalar(unittest.TestCase):
     def test_instalar_y_quitar(self):
         with tempfile.TemporaryDirectory() as casa:

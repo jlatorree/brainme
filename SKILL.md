@@ -1,6 +1,6 @@
 ---
 name: brainme
-description: 'Segundo cerebro de un proyecto en notas markdown (Obsidian), o de varios proyectos que comparten un contexto general (multiproyecto). Úsalo cuando el usuario diga "brainme" o quiera: configurar la carpeta, ponerse al día, preguntar qué sabe o qué decidió el proyecto, procesar el inbox o notas de reunión, guardar algo, hacer un entregable con lo que hay, revisar las notas (jardín), ordenar una carpeta que ya tenía trabajo, hacer un handoff, o abrir, ver o cerrar los proyectos de un multiproyecto.'
+description: 'Segundo cerebro de un proyecto en notas markdown (Obsidian), o de varios proyectos que comparten un contexto general (multiproyecto). Úsalo cuando el usuario diga "brainme" o quiera: configurar la carpeta, adaptar un proyecto antiguo o de Claude Code a esta versión, ponerse al día, preguntar qué sabe o qué decidió el proyecto, procesar el inbox o notas de reunión, guardar algo, hacer un entregable con lo que hay, revisar las notas (jardín), ordenar una carpeta que ya tenía trabajo, hacer un handoff, o abrir, ver o cerrar los proyectos de un multiproyecto.'
 ---
 
 # brainme
@@ -18,9 +18,12 @@ escribes aporta algo concreto.
 ## Al invocarte
 
 1. Mira el `AGENTS.md` de la carpeta actual:
-   - sin la sección `## brainme`, lee `references/configurar.md` y síguelo antes que nada;
-   - si la sección está solo en `CLAUDE.md` (un proyecto de brainme 4), `brainme crear` la
-     pasa a `AGENTS.md`; avísalo en una línea;
+   - si `AGENTS.md` no tiene `## brainme` pero `CLAUDE.md` sí (un proyecto o multiproyecto de
+     brainme 2–4), corre `brainme adaptar` para adaptarlo sin cambiar nada en el flujo y
+     avísalo en una línea;
+   - sin la sección `## brainme` en ninguno de los dos, lee `references/configurar.md` y
+     síguelo antes que nada (o `references/adaptar.md` si el usuario pidió adaptar una
+     carpeta con `CLAUDE.md`);
    - con `## brainme · multiproyecto`, es la raíz de una carpeta multiproyecto: lee
      `references/multiproyecto.md`.
 2. Atiende lo pedido con su flujo. "brainme" a secas es Ponerse al día.
@@ -97,6 +100,10 @@ que el usuario aprobó.
 ### Handoff ("ayúdame con un handoff", "retoma el handoff")
 
 Lee `references/handoff.md` y síguelo.
+
+### Adaptar ("adapta este proyecto", "migra a la nueva versión")
+
+Lee `references/adaptar.md` y síguelo.
 
 ### Multiproyecto ("nuevo proyecto", "cómo van los proyectos", "trabaja en ...", "lleva esto al contexto general", "cierra el proyecto")
 

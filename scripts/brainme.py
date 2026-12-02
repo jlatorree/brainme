@@ -3,6 +3,7 @@
 
 Comandos (se corren desde la raíz del proyecto):
   crear       carpetas, tablero, AGENTS.md y CLAUDE.md de un proyecto, o de una carpeta multiproyecto
+  adaptar     adapta un proyecto o multiproyecto de Claude Code (o versiones anteriores) a brainme 5
   autor       quién trabaja en este computador, para firmar la bitácora
   estado      para ponerse al día: inbox, preguntas, decisiones, tablero y última sesión
   buscar      notas que hablan de algo, sin importar tildes ni plurales
@@ -434,7 +435,7 @@ def cmd_crear(args):
     destino = os.path.normpath(os.path.join(base or raiz, args.carpeta)) if args.carpeta else raiz
     nombre = os.path.basename(destino)
     ficha, prefijo = [], ""
-    if base:
+    if base and not RE_PROYECTO.search(instrucciones(destino)):
         proy_dir = os.path.join(base, PROYECTOS)
         anio = os.path.dirname(destino)
         general = os.path.normpath(os.path.join(base, campo(texto_multi, "Contexto general").strip("`/ ")))
@@ -552,6 +553,224 @@ def crear_multi(raiz, trata, general):
     args = argparse.Namespace(raiz=raiz, carpeta=general, trata="Lo que sirve a todos los proyectos", prefijo=None,
                               multiproyecto=False, general=None)
     cmd_crear(args)
+
+
+# ------------------------------------------------------------------ adaptar
+
+RE_IMPORT_CLAUDE = re.compile(r"^@([^\s`\"']+\.[A-Za-z0-9_-]+)[ \t]*$")
+RE_VERSION_LINEA = re.compile(r"(\*\*Versión:\*\*[ \t]*)(\d+\.\d+\.\d+)")
+LINEA_TABLERO = "Lo vigente del proyecto está en `tablero.md`: si no lo tienes cargado, léelo al empezar."
+
+
+def _separar_claude(texto):
+    """Separa un CLAUDE.md en (texto_sin_imports, imports_extra). Ignora líneas @archivo dentro de código."""
+    cuerpo, extras, en_fence, marca = [], [], False, None
+    for linea in (texto or "").split("\n"):
+        mf = re.match(r"^\s*(```|~~~)", linea)
+        if mf:
+            if not en_fence:
+                en_fence, marca = True, mf.group(1)
+            elif mf.group(1) == marca:
+                en_fence, marca = False, None
+            cuerpo.append(linea)
+            continue
+        if not en_fence:
+            mi = RE_IMPORT_CLAUDE.match(linea)
+            if mi:
+                objetivo = mi.group(1)
+                if objetivo not in (AGENTS, TABLERO) and objetivo not in extras:
+                    extras.append(objetivo)
+                continue
+        cuerpo.append(linea)
+    limpio = re.sub(r"\n{3,}", "\n\n", "\n".join(cuerpo)).strip()
+    return limpio, extras
+
+
+def _normalizar_agents(texto, multi=False, base_multi=None, destino=None, extras=()):
+    """Adapta las referencias de Claude Code a AGENTS.md (tablero, versión, espacio, puntero a la raíz)."""
+    nuevo = re.sub(r"^Lo vigente del proyecto está en su tablero: @tablero\.md[ \t]*$",
+                   LINEA_TABLERO, texto, flags=re.M)
+    nuevo = RE_VERSION_LINEA.sub(r"\g<1>" + VERSION, nuevo)
+    if multi:
+        nuevo = re.sub(r"^## brainme · espacio[ \t]*$", "## brainme · multiproyecto", nuevo, flags=re.M)
+        nuevo = nuevo.replace("**Espacio:**", "**Multiproyecto:**")
+        nuevo = nuevo.replace("Espacio gestionado con el skill **brainme**",
+                              "Carpeta multiproyecto gestionada con el skill **brainme**")
+        nuevo = nuevo.replace("luego el `CLAUDE.md` del proyecto", "luego el `AGENTS.md` del proyecto")
+    else:
+        if RE_PROYECTO.search(nuevo) and "tablero.md" not in nuevo:
+            m_proy = re.search(r"^## Proyecto[ \t]*$", nuevo, re.M)
+            if m_proy:
+                nuevo = nuevo[:m_proy.start()].rstrip("\n") + "\n\n" + LINEA_TABLERO + "\n\n" + nuevo[m_proy.start():]
+            else:
+                nuevo = nuevo.rstrip("\n") + "\n\n" + LINEA_TABLERO
+        if base_multi and destino:
+            rel_agents = os.path.join(os.path.relpath(base_multi, destino), AGENTS).replace(os.sep, "/")
+            if rel_agents not in nuevo:
+                puntero = ("Es parte de la carpeta multiproyecto `%s`: sus reglas comunes están en `%s`. "
+                           "Si no las tienes cargadas, léelas al empezar." % (os.path.basename(base_multi), rel_agents))
+                m_proy = re.search(r"^## Proyecto[ \t]*$", nuevo, re.M)
+                if m_proy:
+                    nuevo = nuevo[:m_proy.start()].rstrip("\n") + "\n\n" + puntero + "\n\n" + nuevo[m_proy.start():]
+                else:
+                    nuevo = nuevo.rstrip("\n") + "\n\n" + puntero
+    for imp in extras:
+        if imp not in nuevo:
+            nuevo = nuevo.rstrip("\n") + "\n\nLee también `%s` si no lo tienes cargado." % imp
+    return nuevo.rstrip("\n") + "\n"
+
+
+def _restos_antiguos(carpeta):
+    """Detecta restos de versiones anteriores (solo informa, nunca borra)."""
+    avisos = []
+    if os.path.isdir(os.path.join(carpeta, "00_inbox", "archive")):
+        avisos.append("00_inbox/archive/ (originales en ubicación antigua; pueden quedarse o pasar a .brainme/inbox-procesado/)")
+    for viejo in ("05_deliverables", "06_exports"):
+        if os.path.isdir(os.path.join(carpeta, viejo)):
+            avisos.append("%s/ (estructura de brainify 1.x; puedes integrarla con brainme ordenar)" % viejo)
+    for g in ("graphify-out", ".graphifyignore", os.path.join(".claude", "skills", "brainify")):
+        if os.path.exists(os.path.join(carpeta, g)):
+            avisos.append("%s (resto antiguo que ya no se usa)" % g)
+    return avisos
+
+
+def _adaptar_carpeta(destino, multi=False, base_multi=None, revisar_solo=False, trata=""):
+    """Adapta una carpeta (proyecto o raíz multiproyecto) a brainme 5 sin perder reglas ni archivos."""
+    cambios, avisos = [], _restos_antiguos(destino)
+    ruta_agents = os.path.join(destino, AGENTS)
+    ruta_claude = os.path.join(destino, CLAUDE)
+    agents_orig = leer_texto(ruta_agents) or ""
+    claude_orig = leer_texto(ruta_claude) or ""
+    claude_cuerpo, extras = _separar_claude(claude_orig)
+    patron = RE_MULTI if multi else RE_PROYECTO
+
+    nuevo_agents = agents_orig
+    if claude_cuerpo:
+        m_c, m_a = patron.search(claude_cuerpo), patron.search(nuevo_agents)
+        if not nuevo_agents.strip():
+            nuevo_agents = claude_cuerpo
+            cambios.append("mover instrucciones de CLAUDE.md a AGENTS.md")
+        elif m_c and not m_a:
+            nuevo_agents = nuevo_agents.rstrip("\n") + "\n\n" + claude_cuerpo
+            cambios.append("incorporar CLAUDE.md en AGENTS.md")
+        elif m_c and m_a:
+            antes = claude_cuerpo[:m_c.start()].strip()
+            if antes and antes not in nuevo_agents:
+                nuevo_agents = antes + "\n\n" + nuevo_agents
+                cambios.append("traer reglas previas de CLAUDE.md a AGENTS.md")
+        elif claude_cuerpo not in nuevo_agents:
+            if m_a and m_a.start() == 0:
+                nuevo_agents = claude_cuerpo + "\n\n" + nuevo_agents
+            else:
+                nuevo_agents = nuevo_agents.rstrip("\n") + "\n\n" + claude_cuerpo
+            cambios.append("traer reglas de CLAUDE.md a AGENTS.md")
+
+    if not patron.search(nuevo_agents):
+        nombre = os.path.basename(destino)
+        if multi:
+            pl = plantilla("AGENTS-multiproyecto.md", {"<Nombre de la carpeta multiproyecto>": nombre, "<nombre>": nombre,
+                                                       "<general>": "general", "<AAAA-MM-DD>": hoy(), "<versión>": VERSION})
+        else:
+            pl = plantilla(AGENTS, {"<Nombre del proyecto>": nombre, "<nombre de la carpeta>": nombre,
+                                    "<AAAA-MM-DD>": hoy(), "<versión>": VERSION})
+            if trata:
+                pl = re.sub(r"<una o dos frases[^>]*>", lambda m: trata, pl)
+        nuevo_agents = (nuevo_agents.rstrip("\n") + "\n\n" + pl[pl.index("## brainme"):]) if nuevo_agents.strip() else pl
+        cambios.append("agregar sección ## brainme a AGENTS.md")
+
+    nuevo_agents = _normalizar_agents(nuevo_agents, multi=multi, base_multi=base_multi, destino=destino, extras=extras)
+    if nuevo_agents != agents_orig and not cambios:
+        cambios.append("actualizar AGENTS.md (versión, tablero o puntero a la raíz)")
+
+    lineas_puente = ["@" + AGENTS] + ([] if multi else ["@" + TABLERO]) + ["@" + x for x in extras]
+    nuevo_claude = "\n".join(lineas_puente) + "\n"
+    if nuevo_claude != claude_orig and not any("CLAUDE.md" in c for c in cambios):
+        cambios.append("dejar CLAUDE.md importando AGENTS.md" + (" y tablero.md" if not multi else ""))
+
+    if multi:
+        faltan_dirs = [PROYECTOS] if not os.path.isdir(os.path.join(destino, PROYECTOS)) else []
+        falta_tablero = False
+    else:
+        faltan_dirs = [c for c in CARPETAS if not os.path.isdir(os.path.join(destino, c))]
+        falta_tablero = not os.path.exists(os.path.join(destino, TABLERO))
+    if faltan_dirs:
+        cambios.append("crear carpetas faltantes (%s)" % ", ".join(faltan_dirs))
+    if falta_tablero:
+        cambios.append("crear tablero.md")
+
+    if not revisar_solo:
+        for d in faltan_dirs:
+            os.makedirs(os.path.join(destino, d), exist_ok=True)
+        if nuevo_agents != agents_orig:
+            escribir(ruta_agents, nuevo_agents)
+        if nuevo_claude != claude_orig:
+            escribir(ruta_claude, nuevo_claude)
+        if falta_tablero:
+            crear_tablero(destino)
+    return cambios, avisos
+
+
+def cmd_adaptar(args):
+    """Adapta un proyecto (o una carpeta multiproyecto completa) de Claude Code / versiones anteriores a brainme 5."""
+    raiz = os.path.abspath(args.raiz)
+    trata = " ".join((args.trata or "").split())
+    texto = instrucciones(raiz)
+    es_multi = bool(RE_MULTI.search(texto))
+    tiene_algo = (es_multi or bool(RE_PROYECTO.search(texto))
+                  or os.path.isfile(os.path.join(raiz, CLAUDE))
+                  or any(os.path.isdir(os.path.join(raiz, d))
+                         for d in ("00_inbox", "01_knowledge", "02_decisions", "05_deliverables")))
+    if not tiene_algo:
+        print("Esta carpeta no tiene CLAUDE.md ni brainme todavía: usa brainme crear (o sigue references/configurar.md).")
+        sys.exit(2)
+
+    if es_multi:
+        resultados = []
+        cambios, avisos = _adaptar_carpeta(raiz, multi=True, revisar_solo=args.revisar)
+        resultados.append(("Raíz (%s)" % os.path.basename(raiz), cambios, avisos))
+        general_rel = campo(texto, "Contexto general").strip("`/ ")
+        if general_rel:
+            g = os.path.normpath(os.path.join(raiz, general_rel))
+            if os.path.isdir(g):
+                c_g, a_g = _adaptar_carpeta(g, multi=False, base_multi=raiz, revisar_solo=args.revisar)
+                resultados.append((general_rel + "/", c_g, a_g))
+        for etiqueta, ruta, _ in iterar_proyectos(raiz):
+            c_p, a_p = _adaptar_carpeta(ruta, multi=False, base_multi=raiz, revisar_solo=args.revisar)
+            resultados.append((os.path.join(PROYECTOS, etiqueta).replace(os.sep, "/") + "/", c_p, a_p))
+        con_cambios = [r for r in resultados if r[1]]
+        if not con_cambios:
+            print("Todo ya está adaptado a brainme %s: no hace falta cambiar nada." % VERSION)
+        else:
+            print("Vista previa (sin cambios escritos):" if args.revisar else
+                  "Adapté la carpeta multiproyecto a brainme %s (%s):" % (
+                      VERSION, cuantos(len(con_cambios), "carpeta", "carpetas")))
+            for nombre_r, cs, _ in con_cambios:
+                print("  %s: %s" % (nombre_r, "; ".join(cs)))
+        todos_avisos = [(n, a) for n, _, avs in resultados for a in avs]
+        if todos_avisos:
+            print("Restos de versiones anteriores (sin tocar):")
+            for n, a in todos_avisos:
+                print("  %s -> %s" % (n, a))
+        return
+
+    base, _ = buscar_multi(raiz)
+    cambios, avisos = _adaptar_carpeta(raiz, multi=False, base_multi=base, revisar_solo=args.revisar, trata=trata)
+    if not cambios:
+        print("%s ya está adaptado a brainme %s: no hace falta cambiar nada." % (os.path.basename(raiz), VERSION))
+    else:
+        print("Vista previa en %s (sin cambios escritos):" % os.path.basename(raiz) if args.revisar else
+              "Adapté %s a brainme %s:" % (os.path.basename(raiz), VERSION))
+        for c in cambios:
+            print("  - " + c)
+        if not args.revisar:
+            print("Claude Code, Codex y Antigravity leen ahora las mismas instrucciones desde AGENTS.md.")
+    if avisos:
+        print("Restos de versiones anteriores (sin tocar):")
+        for a in avisos:
+            print("  - " + a)
+    if base and not RE_MULTI.search(leer_texto(os.path.join(base, AGENTS)) or ""):
+        print("Nota: la raíz multiproyecto (%s) todavía usa solo CLAUDE.md; corre «brainme adaptar» en esa raíz "
+              "para adaptar la raíz y todos los proyectos." % os.path.basename(base))
 
 
 # -------------------------------------------------------------------- autor
@@ -1513,6 +1732,11 @@ def main():
     s.add_argument("--multiproyecto", action="store_true", help="convierte esta carpeta en multiproyecto")
     s.add_argument("--general", help="carpeta del contexto general (por defecto, general)")
     s.set_defaults(fn=cmd_crear)
+
+    s = sub.add_parser("adaptar", help="adapta un proyecto o multiproyecto de Claude Code a brainme 5")
+    s.add_argument("--revisar", action="store_true", help="muestra qué cambiaría, sin escribir nada")
+    s.add_argument("--trata", help="de qué trata (si el proyecto todavía no tenía sección ## brainme)")
+    s.set_defaults(fn=cmd_adaptar)
 
     s = sub.add_parser("autor", help="quién firma la bitácora en este computador")
     s.add_argument("nombre", nargs="?")
