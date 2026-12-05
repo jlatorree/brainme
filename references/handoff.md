@@ -27,6 +27,6 @@ para abrirla).
 
 ## Retomar ("retoma el handoff")
 
-1. `brainme bitacora --handoff-ultimo`; el tablero ya está cargado.
+1. `brainme bitacora --handoff-ultimo`, y lee `tablero.md` si no viene cargado.
 2. `brainme leer` lo de **Leer primero**.
 3. Resume en hasta 6 líneas dónde quedamos y cuál es el siguiente paso, y sigue desde ahí.

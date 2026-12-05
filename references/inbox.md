@@ -1,10 +1,10 @@
 # Procesar el inbox
 
-**Terminado cuando:** `00_inbox/` quedó vacío y cada archivo dejó en notas lo que no se
-puede volver a leer en él, o el informe dice por qué no dejó nada.
+**Terminado cuando:** `00_inbox/` quedó vacío, cada archivo dejó sus notas (o el informe
+explica por qué no dejó nada) y `brainme comprueba` pasa limpio.
 
 1. `brainme inbox`: lo que hay y el `origen` de cada archivo. Cada uno marcado "al
-   lector" (largo, PDF, imagen) va al ayudante `lector`, todos a la vez. Si quedan más de 3
+   lector" (largo, PDF, imagen) va al subagente `lector`, todos a la vez. Si quedan más de 3
    archivos y puedes lanzar subagentes, repártelos en subagentes que leen y devuelven las
    notas propuestas; las escribes tú, para que cada nota tenga un solo escritor.
 2. Lee cada archivo (`brainme leer <archivo>`) y quédate con lo que cambia algo para el

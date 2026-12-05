@@ -53,9 +53,8 @@ reabrir el agente en otra carpeta.
    prefijo o `general`). La primera línea indica la ruta del proyecto (`ruta ...`).
 2. Lee `<ruta>/AGENTS.md` y `<ruta>/tablero.md`: al estar abierto en la raíz, no vienen
    cargados.
-3. Corre todos los comandos de la sesión con `-p <proyecto>` (`brainme -p <proyecto> buscar`,
-   `leer`, `inbox`, `procesado`, `comprueba`, `jardin`, `bitacora`, `ordenar`) y escribe las
-   notas dentro de `<ruta>/`.
+3. Pasa `-p <proyecto>` a todos los comandos `brainme` de la sesión y escribe las notas
+   dentro de `<ruta>/`.
 4. Mantén **una sesión, un proyecto**: si el usuario pide cambiar a otro proyecto en la misma
    sesión, cierra primero el actual en su bitácora (y si la sesión ya va larga, sugiere abrir
    una nueva).
@@ -71,7 +70,7 @@ proyectos sin sesiones hace más de dos semanas).
 **Terminado cuando:** el inbox del contexto general tiene una versión sin datos del
 proyecto, aprobada por el usuario.
 
-1. Escribe la versión general: la idea, el aprendizaje o el método, sin nombres de
+1. Escribe una versión anonimizada: la idea, el aprendizaje o el método, sin nombres de
    organizaciones ni personas, cifras, fechas ni detalles que identifiquen al proyecto.
 2. Muéstrasela junto con lo que quitaste y pide un OK.
 3. Con el OK, guárdala como archivo `.md` en el `00_inbox/` del contexto general, y anota

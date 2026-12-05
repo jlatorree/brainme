@@ -1,9 +1,5 @@
 # Revisar el jardín
 
-Cada nota se escribió con lo que su sesión vio en ese momento, y las sesiones siguientes la
-creen. El jardín la vuelve a leer contra su original para que siga siendo cierta, y después
-junta lo duplicado y cierra lo suelto.
-
 **Terminado cuando:** `brainme jardin` dice "Por revisar: 0 notas" y cada cosa que listó
 `brainme comprueba --todo` quedó resuelta o el usuario decidió dejarla así. Se puede parar
 después de cualquier tanda: lo marcado queda hecho; anota en la bitácora cuántas faltan.
@@ -32,8 +28,7 @@ después de cualquier tanda: lo marcado queda hecho; anota en la bitácora cuán
 5. **Un OK para todo:** una tabla corta con qué harás con cada cosa que listó. Un par de
    duplicados se fusiona: la que queda recibe en `## Actualizaciones` cada dato de la otra,
    que pasa al `archive/` de su carpeta. El resumen y el enlace que faltan salen de la nota
-   (si faltan más de 10 resúmenes, `brainme ordenar resumenes` y el ayudante, como en
-   `references/ordenar.md`); quién decidió o cuánto pesa una pregunta, de la nota, su
-   original o el usuario.
+   (si faltan muchos resúmenes, usa el flujo de resúmenes en lotes de `references/ordenar.md`);
+   quién decidió o cuánto pesa una pregunta, de la nota, su original o el usuario.
 6. Con el OK, aplícalo y corre otra vez `brainme comprueba --todo`. Las notas que cambiaste
    vuelven a `brainme jardin`: reléelas y márcalas.

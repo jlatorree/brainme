@@ -1,10 +1,7 @@
 # Cómo escribe brainme
 
-Vale para todo lo que escribes: notas, fichas, entregables, la bitácora y los mensajes al
-usuario.
-
-La regla de fondo es que cada frase aporte algo concreto: un dato, un hallazgo, una
-decisión, el paso que sigue. Lo de abajo son las formas más comunes de romperla.
+Checklist de revisión antes de mostrar un entregable (o cualquier texto importante al
+usuario). Cada frase aporta un dato, un hallazgo, una decisión o el paso que sigue.
 
 **Estructuras**
 - Un contraste se explica con el dato que lo sostiene. El giro dramático ("No es A, es
@@ -30,4 +27,5 @@ decisión, el paso que sigue. Lo de abajo son las formas más comunes de romperl
 - Las pausas van con coma, punto o paréntesis, sin raya (—).
 - Varía el largo de frases y párrafos: si todos miden lo mismo, suena a plantilla.
 
-**Para revisar un texto**, búscale cada patrón de esta lista y corrígelo.
+**Para revisar un borrador**, recórrele cada punto de esta lista y corrige lo que
+encuentres antes de mostrarlo.
