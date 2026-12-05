@@ -47,10 +47,8 @@ reglas.
 
 **Claude Code**, en el chat (no en la terminal):
 
-    /plugin marketplace add jlatorree/brainme-ia
-    /plugin install brainme@brainme-ia
-
-Si ya tienes el brainme de `jlatorree/brainme`, desinstálalo antes: los dos se llaman igual.
+    /plugin marketplace add jlatorree/brainme
+    /plugin install brainme@brainme
 
 **Codex y Antigravity:** descarga este repositorio y, desde su carpeta, pide a tu agente que
 corra:
@@ -62,7 +60,7 @@ Deja un enlace a esta carpeta en `~/.agents/skills/` (Codex) y en `~/.gemini/con
 
 ## Actualizar
 
-- **Claude Code:** `/plugin marketplace update brainme-ia` y `/plugin update brainme@brainme-ia`.
+- **Claude Code:** `/plugin marketplace update brainme` y `/plugin update brainme@brainme`.
 - **Codex y Antigravity:** `git pull` en la carpeta del repositorio; los enlaces ya apuntan ahí.
 
 ## Qué cambia según el agente

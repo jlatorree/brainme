@@ -1,5 +1,5 @@
 {
-  "name": "brainme-ia",
+  "name": "brainme",
   "owner": {
     "name": "jlatorree",
     "url": "https://github.com/jlatorree"
@@ -14,8 +14,8 @@
         "name": "jlatorree",
         "url": "https://github.com/jlatorree"
       },
-      "homepage": "https://github.com/jlatorree/brainme-ia",
-      "repository": "https://github.com/jlatorree/brainme-ia",
+      "homepage": "https://github.com/jlatorree/brainme",
+      "repository": "https://github.com/jlatorree/brainme",
       "keywords": [
         "knowledge-management",
         "pkm",
