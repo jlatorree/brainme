@@ -17,6 +17,8 @@ import zipfile
 
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "brainme.py")
 HOY = datetime.date.today().isoformat()
+with open(SCRIPT, encoding="utf-8") as _f:
+    VERSION = _f.read().split('VERSION = "', 1)[1].split('"', 1)[0]
 
 
 def nota(tipo, resumen, cuerpo, **campos):
@@ -57,6 +59,8 @@ class Base(unittest.TestCase):
         self.raiz = os.path.join(self.tmp.name, "taller")
         os.makedirs(self.raiz)
         self.env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(self.tmp.name, "config"))
+        for agente in ("CLAUDECODE", "BRAINME_AGENTE"):  # las pruebas no dependen del agente que las corre
+            self.env.pop(agente, None)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -177,6 +181,15 @@ class Proyecto(Base):
         docx(os.path.join(self.raiz, "04_sources", "contrato.docx"), ["Contrato", "La renta es de 2,350 soles."])
         self.assertIn("La renta es de 2,350 soles.", self.brain("leer", "04_sources/contrato.docx"))
 
+    def test_inbox_muchos_cortos_van_a_subagentes(self):
+        for i in range(5):
+            self.escribir("00_inbox/acta-%d.md" % i, "palabra " * 2000)
+        self.assertIn("Lectura: 5 archivos cortos, 10000 palabras en total: repártelos en 4 subagentes",
+                      self.brain("inbox"))
+        for i in range(2, 5):
+            os.remove(os.path.join(self.raiz, "00_inbox/acta-%d.md" % i))
+        self.assertIn("2 archivos cortos, 4000 palabras en total: léelos tú.", self.brain("inbox"))
+
     def test_inbox_y_procesado(self):
         self.escribir("00_inbox/acta.md", "Reunión.\n")
         self.escribir("00_inbox/largo.txt", "palabra " * 3100)
@@ -187,6 +200,9 @@ class Proyecto(Base):
         self.assertIn("largo: al lector", salida)
         self.assertIn("pdf: al lector", salida)
         self.assertIn("00_inbox/sub/estudio.docx · 7 palabras", salida)
+        # Quién lee qué lo dice el script: pocos cortos los lee la sesión principal
+        self.assertIn("Lectura: 2 archivos al lector, a la vez; 2 archivos cortos, 8 palabras en total: léelos tú.",
+                      salida)
         self.brain("procesado", "acta.md", "largo.txt")
         self.assertTrue(os.path.isfile(os.path.join(self.raiz, ".brainme/inbox-procesado", HOY, "acta.md")))
         # Otro con el mismo nombre no escribe encima: sale con otro nombre y lo dice
@@ -330,6 +346,42 @@ class Proyecto(Base):
         self.assertIn("**Siguiente paso:** uno.", self.brain("bitacora", "--handoff-ultimo"))
         self.assertIn("Handoff · Ana P.", self.brain("bitacora", "--ultimas", "1"))
         self.assertEqual(self.leer("bitacora.md").count("## %s" % HOY), 1)
+
+    def test_bitacora_firma_el_agente(self):
+        self.brain("bitacora", "Sin agente")
+        self.env["BRAINME_AGENTE"] = "Codex"  # lo fija un harness al lanzar cada agente
+        self.brain("bitacora", "Desde un harness")
+        self.brain("bitacora", "Con la opción", "--agente", "Antigravity")
+        self.env.pop("BRAINME_AGENTE")
+        self.env["CLAUDECODE"] = "1"
+        self.escribir(".brainme/handoff.md", "**Siguiente paso:** uno.")
+        self.brain("bitacora", "--handoff", ".brainme/handoff.md")
+        texto = self.leer("bitacora.md")
+        self.assertIn("· Ana P. · Sin agente", texto)
+        self.assertIn("· Ana P. con Codex · Desde un harness", texto)
+        self.assertIn("· Ana P. con Antigravity · Con la opción", texto)
+        self.assertIn("· Handoff · Ana P. con Claude Code", texto)
+        self.assertIn("Ana P. con Codex · Desde un harness", self.brain("bitacora", "--ultimas", "3"))
+
+    def test_varios_agentes_a_la_vez(self):
+        # Claude Code, Codex y Antigravity anotan al mismo tiempo: no se pierde ninguna entrada
+        procesos = [subprocess.Popen([sys.executable, SCRIPT, "--raiz", self.raiz, "bitacora", "Entrada %d" % i,
+                                      "--agente", "agente-%d" % i], stdout=subprocess.DEVNULL, env=self.env)
+                    for i in range(12)]
+        self.assertEqual([p.wait() for p in procesos], [0] * 12)
+        texto = self.leer("bitacora.md")
+        for i in range(12):
+            self.assertIn("con agente-%d · Entrada %d" % (i, i), texto)
+        self.assertEqual(texto.count("## %s" % HOY), 1)
+        self.assertEqual([a for a in os.listdir(self.raiz) if a.endswith(".tmp")], [])
+        # Dos agentes sacan del inbox archivos con el mismo nombre: ninguno pisa al otro
+        for i in range(6):
+            self.escribir("00_inbox/c%d/acta.md" % i, "Acta %d.\n" % i)
+        procesos = [subprocess.Popen([sys.executable, SCRIPT, "--raiz", self.raiz, "procesado", "c%d/acta.md" % i],
+                                     stdout=subprocess.DEVNULL, env=self.env) for i in range(6)]
+        self.assertEqual([p.wait() for p in procesos], [0] * 6)
+        salieron = os.listdir(os.path.join(self.raiz, ".brainme/inbox-procesado", HOY))
+        self.assertEqual(len([a for a in salieron if a.startswith("acta")]), 6)
 
     def test_leer_y_revisar_no_cambian_nada(self):
         self.escribir("00_inbox/acta.md", "Reunión.\n")
@@ -701,13 +753,13 @@ class Adaptar(Base):
 
         # adaptar mueve todas las reglas a AGENTS.md y deja CLAUDE.md como puente con @docs/estilo.md
         salida = self.brain("adaptar")
-        self.assertIn("Adapté taller a brainme 5.0.0", salida)
+        self.assertIn("Adapté taller a brainme 5.", salida)
         self.assertIn("00_inbox/archive/", salida)
         self.assertIn("graphify-out", salida)
         agents = self.leer("AGENTS.md")
         self.assertIn("Reglas propias del cliente.", agents)
         self.assertIn("@decorator", agents)
-        self.assertIn("**Versión:** 5.0.0", agents)
+        self.assertIn("**Versión:** " + VERSION, agents)
         self.assertIn("`tablero.md`: si no lo tienes cargado", agents)
         self.assertIn("Lee también `docs/estilo.md`", agents)
         self.assertEqual(self.leer("CLAUDE.md"), "@AGENTS.md\n@tablero.md\n@docs/estilo.md\n")
@@ -802,13 +854,24 @@ class Instalar(unittest.TestCase):
             correr = lambda *a: subprocess.run([sys.executable, instalar] + list(a), capture_output=True, text=True,
                                                env=env).stdout
             repo = os.path.dirname(os.path.dirname(os.path.realpath(SCRIPT)))
-            self.assertEqual(correr().count("instalado en"), 2)
+            self.assertEqual(correr().count("instalado en"), 3)
             for destino in (".agents/skills/brainme", ".gemini/config/skills/brainme"):
                 self.assertEqual(os.path.realpath(os.path.join(casa, destino)), repo)
-            self.assertEqual(correr().count("ya estaba instalado"), 2)
+            # El comando funciona desde el enlace, como lo correría Codex o Antigravity
+            comando = os.path.join(casa, ".local/bin/brainme")
+            self.assertEqual(os.path.realpath(comando), os.path.join(repo, "bin", "brainme"))
+            version = subprocess.run([comando, "--version"], capture_output=True, text=True, env=env).stdout
+            self.assertTrue(version.startswith("brainme 5."), version)
+            env["PATH"] = "/usr/bin:/bin"
+            self.assertIn("no está en tu PATH", correr())
+            env["PATH"] = os.path.join(casa, ".local/bin") + os.pathsep + "/usr/bin:/bin"
+            salida = correr()
+            self.assertEqual(salida.count("ya estaba instalado"), 3)
+            self.assertNotIn("no está en tu PATH", salida)
             os.makedirs(os.path.join(casa, ".agents/skills/otro"))
-            self.assertEqual(correr("--quitar").count("quitado"), 2)
+            self.assertEqual(correr("--quitar").count("quitado"), 3)
             self.assertFalse(os.path.lexists(os.path.join(casa, ".agents/skills/brainme")))
+            self.assertFalse(os.path.lexists(comando))
             os.makedirs(os.path.join(casa, ".agents/skills/brainme"))  # una carpeta propia no se toca
             self.assertIn("no es un enlace de brainme", correr())
 

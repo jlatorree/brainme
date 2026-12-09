@@ -16,25 +16,31 @@ y la nota apunta a su `origen`.
 
 ## Al invocarte
 
-1. Mira el `AGENTS.md` de la carpeta actual:
+1. Mira el `AGENTS.md` de la carpeta actual (si no lo tienes cargado ya):
    - si `AGENTS.md` no tiene `## brainme` pero `CLAUDE.md` sí (un proyecto brainme 2–4, o una
      carpeta con `CLAUDE.md` que el usuario pidió adaptar), lee `references/adaptar.md` y
      síguelo;
    - sin `## brainme` en ninguno de los dos, lee `references/configurar.md` y síguelo antes
      que nada;
-   - con `## brainme · multiproyecto`, es la raíz multiproyecto: lee
-     `references/multiproyecto.md`.
+   - con `## brainme · multiproyecto`, es la raíz multiproyecto: sigue Multiproyecto.
 2. Atiende lo pedido con su flujo. "brainme" a secas es Ponerse al día.
 3. Si hay archivos en `00_inbox/` al terminar otro pedido, ofrece procesarlos.
 4. Al terminar un flujo que cambió algo, pon al día el tablero si cambió lo vigente y
-   anota la bitácora, lo último: `brainme bitacora "<qué se hizo>" --sigue "<qué sigue>"`.
+   anota la bitácora, lo último:
+   `brainme bitacora "<qué se hizo>" --sigue "<qué sigue>" --agente "<tú: Claude Code, Codex o Antigravity>"`.
    Si responde "Antes de terminar, corrige", corrígelo antes de tu mensaje.
 
 ## Comandos
 
 `brainme <comando>`, desde la raíz del proyecto y uno por línea; cada flujo dice cuál, y
 `brainme <comando> --help`, sus opciones. Si responde "command not found", usa
-`python3 "<carpeta de este skill>/scripts/brainme.py" <comando>`.
+`python3 "<carpeta de este skill>/scripts/brainme.py" <comando>` en esta sesión y, al
+terminar, dile al usuario que `python3 "<carpeta de este skill>/scripts/instalar.py"` deja
+el comando listo para Codex y Antigravity.
+
+El mismo proyecto puede trabajarse con Claude Code, Codex o Antigravity, uno tras otro o a
+la vez: todo lo compartido está en las notas, el tablero y la bitácora, nunca en la memoria de
+un agente.
 
 ## Flujos
 
@@ -107,7 +113,12 @@ Lee `references/adaptar.md` y síguelo.
 
 ### Multiproyecto ("nuevo proyecto", "cómo van los proyectos", "trabaja en ...", "lleva esto al contexto general", "cierra el proyecto")
 
-Lee `references/multiproyecto.md` y sigue su parte.
+- **Panorama** ("cómo van los proyectos", o "brainme" a secas en la raíz): `brainme estado`
+  en la raíz. Resume en hasta 10 líneas, solo con esa salida: una por proyecto abierto (en
+  qué está y qué sigue) y lo que pide atención (inbox pendiente, proyectos sin sesiones hace
+  más de dos semanas).
+- **Lo demás** (configurar, nuevo proyecto, trabajar desde la raíz, llevar al contexto
+  general, cerrar): lee `references/multiproyecto.md` y sigue su parte.
 
 ## Notas
 
@@ -151,7 +162,8 @@ bitacora.md          qué se hizo, quién y qué sigue
 
 - **Subagentes para documentos largos** (PDF, Office o transcripción de más de ~3.000
   palabras): lanza el subagente `lector` con las instrucciones de `agents/lector.md` y la
-  ruta del script de brainme (en Claude Code, `brainme:lector`); devuelve un borrador de
+  ruta del script de brainme (en Claude Code, `brainme:lector`; en otro agente, un subagente
+  que recibe el texto de `agents/lector.md` como instrucciones); devuelve un borrador de
   notas. Si no puedes lanzar subagentes, haz tú ese trabajo con las mismas instrucciones.
 - **Archivar, no borrar:** mueve notas obsoletas a `archive/` en vez de borrarlas; borra
   solo a pedido explícito del usuario.

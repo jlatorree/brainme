@@ -22,18 +22,25 @@ la biblioteca estándar de Python (3.9 o superior).
 """
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
 import os
 import re
 import shlex
+import shutil
 import sys
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 
-VERSION = "5.0.0"
+try:
+    import fcntl
+except ImportError:  # sin fcntl (Windows) no hay bloqueo entre agentes
+    fcntl = None
+
+VERSION = "5.1.0"
 
 CARPETAS = ["00_inbox", "01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports"]
 CARPETAS_NOTAS = ("01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports")
@@ -129,9 +136,37 @@ def citar(s):
 
 
 def escribir(ruta, texto):
-    os.makedirs(os.path.dirname(ruta) or ".", exist_ok=True)
-    with open(ruta, "w", encoding="utf-8") as f:
-        f.write(texto)
+    """Escribe el archivo de una vez: otro agente que lo lea al mismo tiempo ve el texto anterior
+    o el nuevo, nunca uno a medias."""
+    ruta = os.path.realpath(ruta)
+    carpeta = os.path.dirname(ruta)
+    os.makedirs(carpeta, exist_ok=True)
+    temporal = os.path.join(carpeta, ".%s.%d.tmp" % (os.path.basename(ruta), os.getpid()))
+    try:
+        with open(temporal, "w", encoding="utf-8") as f:
+            f.write(texto)
+        if os.path.exists(ruta):
+            shutil.copymode(ruta, temporal)
+        os.replace(temporal, ruta)
+    finally:
+        if os.path.exists(temporal):
+            os.remove(temporal)
+
+
+@contextlib.contextmanager
+def bloqueo(raiz):
+    """Un agente a la vez en lo que se lee y se reescribe entero (bitácora, jardín, salida del inbox):
+    con Claude Code, Codex y Antigravity en el mismo proyecto, ninguno pisa lo que escribió otro."""
+    if fcntl is None:
+        yield
+        return
+    os.makedirs(os.path.join(raiz, ".brainme"), exist_ok=True)
+    with open(os.path.join(raiz, ".brainme", "bloqueo"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def leer_fm(texto):
@@ -1099,7 +1134,8 @@ def linea_con(texto, patrones, largo=160):
     """La línea que tiene más de las palabras buscadas."""
     mejor, puntos = "", 0
     for linea in texto.split("\n"):
-        n = sum(1 for _, pat in patrones if pat.search(plano(linea)))
+        llana = plano(linea)  # una vez por línea, no una por palabra buscada
+        n = sum(1 for _, pat in patrones if pat.search(llana))
         if n > puntos and not linea.lstrip().startswith("#"):
             mejor, puntos = re.sub(r"\s+", " ", linea).strip(" -*>"), n
     return mejor if len(mejor) <= largo else mejor[:largo - 1] + "…"
@@ -1199,7 +1235,8 @@ def buscar_una(p, patrones, tope):
         for d, _, archivos in os.walk(os.path.join(p.raiz, carpeta)):
             for a in sorted(archivos):
                 texto = leer_texto(os.path.join(d, a)) if os.path.splitext(a)[1].lower() in TEXTO else None
-                tiene = sum(1 for _, pat in patrones if pat.search(plano(texto))) if texto else 0
+                llano = plano(texto) if texto else ""  # una vez por archivo, no una por palabra buscada
+                tiene = sum(1 for _, pat in patrones if pat.search(llano))
                 if tiene >= minimo:
                     hallados.append((tiene, os.path.relpath(os.path.join(d, a), p.raiz).replace(os.sep, "/"), texto))
         hallados.sort(key=lambda o: (-o[0], o[1]))
@@ -1252,14 +1289,16 @@ def cmd_jardin(args):
     pendientes, hechas = por_revisar(p)
     if args.hecho:
         marcadas = []
-        for pedido in args.hecho:
-            rel = p.nota(pedido.strip().strip("[]"))
-            if rel and es_nota(rel):
-                hechas[rel] = huella(p.texto(rel))
-                marcadas.append(rel)
-            else:
-                print("No encuentro %s." % pedido)
-        escribir(os.path.join(p.raiz, JARDIN), json.dumps(hechas, ensure_ascii=False, indent=1, sort_keys=True))
+        with bloqueo(p.raiz):
+            hechas = leer_jardin(p.raiz)  # otra vez, ya con el bloqueo: otro agente pudo marcar su tanda
+            for pedido in args.hecho:
+                rel = p.nota(pedido.strip().strip("[]"))
+                if rel and es_nota(rel):
+                    hechas[rel] = huella(p.texto(rel))
+                    marcadas.append(rel)
+                else:
+                    print("No encuentro %s." % pedido)
+            escribir(os.path.join(p.raiz, JARDIN), json.dumps(hechas, ensure_ascii=False, indent=1, sort_keys=True))
         quedan = [r for r in pendientes if r not in marcadas]
         print("Revisadas: %s. Por revisar: %s." % (lista(marcadas, 10) or "ninguna", cuantos(len(quedan), "nota", "notas")))
         return
@@ -1528,7 +1567,8 @@ def texto_xlsx(z):
 
 # ------------------------------------------------------- inbox y procesado
 
-LARGO = 3000
+LARGO = 3000  # palabras: un archivo más largo va al subagente lector
+LECTURA_PROPIA = 2 * LARGO  # palabras: los cortos que suman menos los lee la sesión principal; lanzar subagentes cuesta más
 
 
 def nombre_libre(carpeta, nombre, reservados=None):
@@ -1550,29 +1590,46 @@ def cmd_inbox(args):
         print("El inbox está vacío.")
         return
     destino = os.path.join(raiz, PROCESADOS, hoy())
-    reservados = set()
+    reservados, cortos, al_lector = set(), [], 0
     print("En el inbox (%d):" % len(inbox))
     for r in inbox:
         ruta, ext = os.path.join(raiz, r), os.path.splitext(r)[1].lower()
+        texto, palabras = None, None
         if ext in OFFICE:
             texto, error = _leer_office(ruta, ext)
             if error:
                 tipo = (ext.lstrip(".") + ": dañado o no es Office válido")
             else:
                 palabras = len(texto.split()) if texto else 0
-                tipo = cuantos(palabras, "palabra", "palabras") + (", largo: al lector" if palabras > LARGO else "")
         elif ext in TEXTO:
             texto = leer_texto_con_respaldo(ruta)
             if texto is None:
                 tipo = (ext.lstrip(".") or "archivo") + ": no es texto legible (al lector)"
+                al_lector += 1
             else:
                 palabras = len(texto.split())
-                tipo = cuantos(palabras, "palabra", "palabras") + (", largo: al lector" if palabras > LARGO else "")
         else:
             tipo = (ext.lstrip(".") or "sin extensión") + ": al lector"
+            al_lector += 1
+        if palabras is not None:
+            tipo = cuantos(palabras, "palabra", "palabras") + (", largo: al lector" if palabras > LARGO else "")
+            if palabras > LARGO:
+                al_lector += 1
+            else:
+                cortos.append(palabras)
         origen = nombre_libre(destino, r.rsplit("/", 1)[-1], reservados)
         reservados.add(clave(origen))
         print('  %s · %s · origen: "%s (inbox, %s)"' % (r, tipo, origen, hoy()))
+    # Quién lee qué: lo decide el script, para que cada agente haga lo mismo
+    partes = ["%s al lector, a la vez" % cuantos(al_lector, "archivo", "archivos")] if al_lector else []
+    if cortos:
+        total = sum(cortos)
+        partes.append("%s, %s en total: %s" % (
+            cuantos(len(cortos), "archivo corto", "archivos cortos"), cuantos(total, "palabra", "palabras"),
+            ("léelo tú" if len(cortos) == 1 else "léelos tú") if total <= LECTURA_PROPIA else
+            "repártelos en %d subagentes que devuelven notas propuestas" % -(-total // LARGO)))
+    if partes:
+        print("Lectura: " + "; ".join(partes) + ".")
 
 
 def cmd_procesado(args):
@@ -1596,18 +1653,22 @@ def cmd_procesado(args):
             salen.append(ruta)
     destino = os.path.join(raiz, rel)
     os.makedirs(destino, exist_ok=True)
-    for ruta in salen:
-        nombre = os.path.basename(ruta)
-        final = nombre_libre(destino, nombre)
-        os.rename(ruta, os.path.join(destino, final))
-        print('%s -> %s/%s%s' % (nombre, rel, final, " (ya había otro %s: el origen de sus notas es \"%s (inbox, %s)\")"
-                                 % (nombre, final, hoy()) if final != nombre else ""))
-        carpeta = os.path.realpath(os.path.dirname(ruta))
-        while carpeta.startswith(inbox + os.sep) and not [x for x in os.listdir(carpeta) if x.lower() not in IGNORAR]:
-            for x in os.listdir(carpeta):
-                os.remove(os.path.join(carpeta, x))
-            os.rmdir(carpeta)
-            carpeta = os.path.dirname(carpeta)
+    with bloqueo(raiz):  # dos agentes no eligen el mismo nombre libre ni mueven dos veces un archivo
+        for ruta in salen:
+            nombre = os.path.basename(ruta)
+            if not os.path.isfile(ruta):
+                print("%s ya no está en el inbox: otro agente lo sacó." % nombre)
+                continue
+            final = nombre_libre(destino, nombre)
+            os.rename(ruta, os.path.join(destino, final))
+            print('%s -> %s/%s%s' % (nombre, rel, final, " (ya había otro %s: el origen de sus notas es \"%s (inbox, %s)\")"
+                                     % (nombre, final, hoy()) if final != nombre else ""))
+            carpeta = os.path.realpath(os.path.dirname(ruta))
+            while carpeta.startswith(inbox + os.sep) and not [x for x in os.listdir(carpeta) if x.lower() not in IGNORAR]:
+                for x in os.listdir(carpeta):
+                    os.remove(os.path.join(carpeta, x))
+                os.rmdir(carpeta)
+                carpeta = os.path.dirname(carpeta)
 
 
 # ----------------------------------------------------------------- bitácora
@@ -1616,6 +1677,13 @@ CABECERA = "# Bitácora\n\nQué se hizo en cada sesión, quién lo hizo y qué s
 RE_ENTRADA = re.compile(r"^- (\d{2}:\d{2}) · (.+)$")
 RE_HANDOFF = re.compile(r"^### (\d{2}:\d{2}) · Handoff · (.+)$")
 RE_DIA = re.compile(r"^## (\d{4}-\d{2}-\d{2})\s*$")
+
+
+def agente_de(args):
+    """El agente que firma junto al autor: --agente, si no BRAINME_AGENTE (la fija un harness al lanzar
+    cada agente) y, si no, Claude Code cuando corre ahí. Sin ninguno, solo firma el autor."""
+    nombre = args.agente or os.environ.get("BRAINME_AGENTE") or ("Claude Code" if os.environ.get("CLAUDECODE") == "1" else "")
+    return " ".join(nombre.replace("·", " ").split())
 
 
 def entradas_bitacora(texto):
@@ -1669,26 +1737,31 @@ def cmd_bitacora(args):
     if not args.texto and not args.handoff:
         print('Uso: brainme bitacora "qué se hizo" [--sigue "qué sigue"] | --handoff <archivo> | --ultimas N')
         sys.exit(2)
-    momento = datetime.datetime.now()
-    hora = momento.strftime("%H:%M")
-    nuevo = texto if texto.strip() else CABECERA
-    dias = [m.group(1) for m in map(RE_DIA.match, nuevo.split("\n")) if m]
-    if not dias or dias[-1] != hoy():
-        nuevo = nuevo.rstrip("\n") + "\n\n## %s\n" % hoy()
     if args.handoff:
         cuerpo = (leer_texto(os.path.join(raiz, args.handoff)) or "").strip()
         if not cuerpo:
             print("No encuentro el handoff en %s." % args.handoff)
             sys.exit(2)
-        nuevo = nuevo.rstrip("\n") + "\n\n### %s · Handoff · %s\n\n%s\n" % (hora, autor, cuerpo)
-        print("Handoff guardado en %s: %s %s" % (BITACORA, hoy(), hora))
-    else:
-        linea = " ".join(args.texto.split()) + (" **Sigue:** " + " ".join(args.sigue.split()) if args.sigue else "")
-        ultima = nuevo.rstrip("\n").split("\n")[-1]
-        sep = "\n" if RE_ENTRADA.match(ultima) and entradas and entradas[-1]["tipo"] == "entrada" else "\n\n"
-        nuevo = nuevo.rstrip("\n") + sep + "- %s · %s · %s\n" % (hora, autor, linea)
-        print("Bitácora: %s %s · %s" % (hoy(), hora, linea))
-    escribir(ruta, nuevo)
+    agente = agente_de(args)
+    firma = autor + (" con " + agente if agente else "")
+    with bloqueo(raiz):  # se relee con el bloqueo: otro agente pudo anotar mientras tanto
+        texto = leer_texto(ruta) or ""
+        entradas = entradas_bitacora(texto)
+        hora = datetime.datetime.now().strftime("%H:%M")
+        nuevo = texto if texto.strip() else CABECERA
+        dias = [m.group(1) for m in map(RE_DIA.match, nuevo.split("\n")) if m]
+        if not dias or dias[-1] != hoy():
+            nuevo = nuevo.rstrip("\n") + "\n\n## %s\n" % hoy()
+        if args.handoff:
+            nuevo = nuevo.rstrip("\n") + "\n\n### %s · Handoff · %s\n\n%s\n" % (hora, firma, cuerpo)
+            print("Handoff guardado en %s: %s %s" % (BITACORA, hoy(), hora))
+        else:
+            linea = " ".join(args.texto.split()) + (" **Sigue:** " + " ".join(args.sigue.split()) if args.sigue else "")
+            ultima = nuevo.rstrip("\n").split("\n")[-1]
+            sep = "\n" if RE_ENTRADA.match(ultima) and entradas and entradas[-1]["tipo"] == "entrada" else "\n\n"
+            nuevo = nuevo.rstrip("\n") + sep + "- %s · %s · %s\n" % (hora, firma, linea)
+            print("Bitácora: %s %s · %s" % (hoy(), hora, linea))
+        escribir(ruta, nuevo)
     # Es lo último de cada flujo: aquí sale lo que quedó por corregir y si el tablero sigue igual
     ruta_tablero = os.path.join(raiz, TABLERO)
     if os.path.exists(ruta_tablero) and datetime.date.fromtimestamp(os.path.getmtime(ruta_tablero)).isoformat() != hoy():
@@ -1774,6 +1847,7 @@ def main():
     s.add_argument("--handoff", metavar="ARCHIVO")
     s.add_argument("--ultimas", type=int)
     s.add_argument("--handoff-ultimo", action="store_true")
+    s.add_argument("--agente", help="quién trabajó con el autor: Claude Code, Codex o Antigravity (o BRAINME_AGENTE)")
     s.set_defaults(fn=cmd_bitacora)
 
     s = sub.add_parser("ordenar", help="ordena una carpeta con avance previo, sin romper enlaces")

@@ -59,12 +59,6 @@ reabrir el agente en otra carpeta.
    sesión, cierra primero el actual en su bitácora (y si la sesión ya va larga, sugiere abrir
    una nueva).
 
-## Panorama ("cómo van los proyectos")
-
-`brainme estado` en la raíz. Resume en hasta 10 líneas, solo con esa salida: una por
-proyecto abierto (en qué está y qué sigue) y lo que pide atención (inbox pendiente,
-proyectos sin sesiones hace más de dos semanas).
-
 ## Llevar algo al contexto general ("lleva esto al contexto general")
 
 **Terminado cuando:** el inbox del contexto general tiene una versión sin datos del

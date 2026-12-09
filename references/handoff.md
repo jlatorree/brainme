@@ -18,11 +18,12 @@ para abrirla).
    **Leer primero:** hasta 5 notas o archivos.
    **Trampas:** lo que costó o no funcionó en esta sesión, si hubo.
    ```
-4. `brainme bitacora --handoff .brainme/handoff.md`. Anota la fecha y hora que imprime.
+4. `brainme bitacora --handoff .brainme/handoff.md --agente "<tú>"`. Anota la fecha y hora
+   que imprime.
 5. **Abre la sesión nueva** en esta carpeta, con el primer mensaje
    `brainme: retoma el handoff del <fecha y hora>`. Si tienes una herramienta para iniciar
    sesiones nuevas, úsala; si no, dale al usuario la frase para pegar en una sesión
-   nueva.
+   nueva. La frase sirve en Claude Code, Codex o Antigravity: el handoff vive en la bitácora.
 6. Confirma en dos líneas qué guardaste y cómo seguir.
 
 ## Retomar ("retoma el handoff")

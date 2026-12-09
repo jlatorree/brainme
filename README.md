@@ -56,12 +56,16 @@ corra:
     python3 scripts/instalar.py
 
 Deja un enlace a esta carpeta en `~/.agents/skills/` (Codex) y en `~/.gemini/config/skills/`
-(Antigravity). Abre una sesión nueva para que el agente lo vea.
+(Antigravity), y el comando `brainme` en `~/.local/bin/`, para que los agentes lo corran sin
+buscar el script. Si `~/.local/bin` no está en tu `PATH`, te dice cómo agregarlo. Abre una
+sesión nueva para que el agente lo vea.
 
 ## Actualizar
 
 - **Claude Code:** `/plugin marketplace update brainme` y `/plugin update brainme@brainme`.
 - **Codex y Antigravity:** `git pull` en la carpeta del repositorio; los enlaces ya apuntan ahí.
+- Si usas varios agentes, actualiza los dos lados a la vez: el comando `brainme` de
+  `~/.local/bin` sale del repositorio y también lo encuentra Claude Code.
 
 ## Qué cambia según el agente
 
@@ -74,6 +78,22 @@ Deja un enlace a esta carpeta en `~/.agents/skills/` (Codex) y en `~/.gemini/con
 - Los ayudantes que leen documentos largos y escriben resúmenes son subagentes. Si tu agente
   no los lanza, la sesión principal hace ese trabajo.
 - `/brainme:handoff` existe solo en Claude Code. En los otros, pide "ayúdame con un handoff".
+
+## Varios agentes en el mismo proyecto
+
+Puedes pasar de un agente a otro, o tener varios trabajando a la vez (por ejemplo, desde un
+harness que los lanza):
+
+- Todo lo compartido vive en la carpeta: notas, `tablero.md`, `bitacora.md` y el handoff. Una
+  sesión de Codex retoma lo que dejó Claude Code, y al revés.
+- La bitácora firma quién trabajó: `Ana P. con Codex`. Cada agente lo dice con `--agente`; un
+  harness puede fijarlo con la variable `BRAINME_AGENTE` al lanzar cada agente, y en Claude
+  Code se detecta solo.
+- Los comandos que reescriben archivos compartidos (bitácora, jardín, salida del inbox) se
+  turnan con un bloqueo en `.brainme/bloqueo` y escriben de una vez, así dos agentes a la vez
+  no pierden lo que anotó el otro.
+- Dos agentes no deberían editar la misma nota al mismo tiempo: reparte el trabajo por
+  archivos del inbox, tandas del jardín o proyectos.
 
 ## La estructura
 
