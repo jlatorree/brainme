@@ -16,14 +16,10 @@ prioridad: <alta | media | baja>
 quien_puede_responder: "<persona, equipo o fuente>"
 ---
 
-<La idea, con lo necesario para entenderla sin abrir el original, enlazada a otras notas
-con [[wikilinks]]. En una decisión, también por qué y qué se descartó. En una pregunta,
+<La idea, con lo necesario para entenderla sin abrir el original, enlazada al [[tablero]] o a
+otras notas. En una decisión, también por qué y qué se descartó. En una pregunta,
 por qué importa y qué la resolvería.>
 
 ## Texto exacto
 <!-- Solo datos críticos: plazos, montos, requisitos, compromisos. Si no hay, borra la sección. -->
 > "<texto palabra por palabra>" (<original>, p. <n>)
-
-## Actualizaciones
-<!-- Cada cambio, con fecha, en vez de reescribir la nota. Si aún no hay, borra la sección. -->
-- <AAAA-MM-DD>: <qué cambió y por qué> · origen: <de dónde> · por: <autor>

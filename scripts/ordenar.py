@@ -27,7 +27,8 @@ RAICES_ESTRUCTURA = set(ESTRUCTURA)
 # Nunca se recorren ni se mueven
 PROTEGIDAS = {".git", ".obsidian", ".trash", ".claude", ".brainme", "graphify-out", "node_modules", ".claude-plugin"}
 # Se quedan donde están: no son "por ordenar"
-SE_QUEDAN_RAIZ = {"claude.md", "readme.md", "agents.md", "gemini.md", ".gitignore", ".graphifyignore", "bitacora.md", "tablero.md"}
+SE_QUEDAN_RAIZ = {"claude.md", "readme.md", "agents.md", "gemini.md", ".gitignore", ".graphifyignore", "bitacora.md", "tablero.md",
+                  "historial.md"}
 CARPETAS_QUE_SE_QUEDAN = {"docs", "proyectos"}
 IGNORAR_ARCHIVOS = {".ds_store", "icon\r", ".gitkeep"}
 CATEGORIAS = {

@@ -7,11 +7,17 @@ apuntes, actas y documentos, y después le preguntas qué sabe, qué decidiste y
 ## Cómo funciona
 
 - **Inbox:** sueltas ahí lo que llega (apuntes, reuniones, PDFs, Word). brainme lo
-  convierte en notas y deja el original guardado.
-- **Notas:** una idea por nota (lo que se sabe, lo que se decidió, lo que sigue abierto),
-  con un resumen, de dónde salió, quién la escribió y enlaces a otras notas. Cada decisión
-  dice quién la tomó y cuál reemplaza; cada pregunta, su prioridad y quién puede responderla.
-- **Tablero:** el objetivo, el plan y los próximos pasos. Se carga en cada sesión.
+  lleva al tablero (o a una nota, si necesita más espacio) y deja el original guardado.
+- **Tablero:** el documento madre. Cada dato y cada decisión vigente está ahí una sola vez,
+  con quién lo dijo y cuándo, junto con las dudas y los próximos pasos. Se carga en cada
+  sesión.
+- **Historial:** cuando un dato cambia, se reemplaza en el tablero y lo anterior queda en
+  `historial.md`. brainme te dice en qué notas y entregables sigue el valor viejo.
+- **Notas:** solo para lo que necesita más espacio, como un análisis, un hallazgo o el porqué
+  de una decisión.
+- **Dudas:** te pregunta en el momento las que frenan lo que pediste; las demás quedan anotadas en el tablero.
+- **Crece con el proyecto:** empieza con el tablero y el inbox, y agrega carpetas cuando
+  hacen falta.
 - **Bitácora:** qué se hizo en cada sesión, quién y qué sigue.
 - **Tú no programas:** el agente corre los comandos y te cuenta en simple qué hizo.
 
@@ -24,8 +30,9 @@ reglas.
 | --- | --- |
 | "brainme" | Te pone al día: dónde estamos y qué sigue. |
 | "¿qué decidimos sobre…?" | Responde con enlaces a las notas de las que sale. |
-| "procesa el inbox" | Convierte lo que hay en el inbox en notas. |
-| "guarda esto" | Lo deja en su nota, enlazada a las demás. |
+| "procesa el inbox" | Lleva lo que hay en el inbox al tablero o a sus notas, y te pregunta lo que se contradice. |
+| "guarda esto", "ahora es…" | Lo cambia en el tablero, guarda lo anterior y te dice dónde sigue el valor viejo. |
+| "junta todo en un solo documento" | Reúne en el tablero lo vigente de un proyecto que lo tenía repartido. |
 | "haz un informe de…" | Lo arma con las notas y dice qué es supuesto. |
 | "revisa las notas" | Relee las notas contra sus originales, por tandas, y te propone cómo arreglar lo que cambió, lo suelto y lo duplicado. |
 | "ordena esta carpeta" | Si ya tenías trabajo, lo pone en la estructura sin romper los enlaces, con respaldo y deshacer. |
@@ -59,6 +66,10 @@ Deja un enlace a esta carpeta en `~/.agents/skills/` (Codex) y en `~/.gemini/con
 (Antigravity), y el comando `brainme` en `~/.local/bin/`, para que los agentes lo corran sin
 buscar el script. Si `~/.local/bin` no está en tu `PATH`, te dice cómo agregarlo. Abre una
 sesión nueva para que el agente lo vea.
+
+En Antigravity los comandos corren en una terminal aislada que bloquea la carpeta
+donde brainme guarda tu nombre y, según tu configuración, quizá el propio script. Si te pide permiso para
+`brainme`, permítelo siempre: Ajustes > Permisos > Comandos de terminal > Permitir, `brainme`.
 
 ## Actualizar
 
@@ -97,16 +108,20 @@ harness que los lanza):
 
 ## La estructura
 
+Un proyecto nace con `00_inbox/`, `tablero.md`, `AGENTS.md` y `CLAUDE.md`. Lo demás aparece
+cuando se necesita:
+
 ```
 00_inbox/            lo que llega; se vacía al procesarse
-01_knowledge/        lo que se sabe
-02_decisions/        lo que se decidió, por qué y qué se descartó
-03_open_questions/   una pregunta por archivo (archive/: las resueltas)
+01_knowledge/        análisis y hallazgos con su evidencia
+02_decisions/        decisiones que hay que poder defender: por qué y qué se descartó
+03_open_questions/   dudas que hay que investigar (archive/: las resueltas)
 04_sources/          originales con valor propio: contratos, PDFs, Excel
 05_exports/          entregables
 AGENTS.md            instrucciones del proyecto: hacen que cada sesión arranque con brainme
 CLAUDE.md            importa AGENTS.md y el tablero, para Claude Code
-tablero.md           lo vigente: objetivo, plan y próximos pasos
+tablero.md           lo vigente, una sola vez: objetivo, datos, decisiones, dudas y próximos pasos
+historial.md         qué decía cada dato antes de cambiar, y de dónde salió el cambio
 bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 .brainme/            originales ya procesados (oculto)
 ```
@@ -116,9 +131,9 @@ bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 | Archivo | Rol |
 | --- | --- |
 | `SKILL.md` | El skill: flujos y cómo se escriben las notas. |
-| `references/` | Configurar, adaptar, inbox, jardín, ordenar, handoff, multiproyecto y redacción. |
+| `references/` | Configurar, adaptar, compactar, inbox, jardín, ordenar, handoff, multiproyecto y redacción. |
 | `templates/` | Nota, tablero e instrucciones (`AGENTS.md`) de proyecto y de carpeta multiproyecto. |
-| `scripts/brainme.py` | Doce comandos: estado, buscar, leer, inbox, procesado, comprueba, jardín, bitácora, autor, crear, adaptar y ordenar. Python 3, sin dependencias. Lee el proyecto y no mueve ni reescribe notas. |
+| `scripts/brainme.py` | Quince comandos: estado, cambia, cierra, donde, buscar, leer, inbox, procesado, comprueba, jardín, bitácora, autor, crear, adaptar y ordenar. Python 3, sin dependencias. Lee el proyecto y no mueve notas; solo `cambia` reemplaza un dato, y guarda el anterior, y `cierra` archiva una pregunta respondida. |
 | `scripts/instalar.py` | Instala el skill en Codex y Antigravity. |
 | `scripts/ordenar.py` | Lo único que mueve archivos o les escribe: ordena una carpeta con avance previo según un plan aprobado, corrige los enlaces, permite deshacer y pone los resúmenes que faltan. |
 | `agents/lector.md` | Ayudante que lee documentos largos. |

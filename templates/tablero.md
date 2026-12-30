@@ -5,16 +5,14 @@ actualizado: <AAAA-MM-DD>
 
 # Tablero
 
-Lo vigente del proyecto, en menos de 40 líneas. Léelo al empezar cada sesión si no viene
-cargado; el detalle va en notas enlazadas desde aquí.
+La única casa de lo vigente: cada dato y cada decisión está aquí una sola vez y se cambia aquí.
+Lo que decía antes queda en `historial.md`; el detalle, en notas enlazadas.
 
 ## Objetivo actual
 <qué se busca ahora, en una o dos frases>
 
-## Plan
-- <etapa o entrega que falta, con fecha si la hay>
+## Lo vigente
+
+## Dudas abiertas
 
 ## Próximos pasos
-- <el siguiente paso concreto, y quién lo da>
-
-## Reglas aprendidas

@@ -103,8 +103,14 @@ class Proyecto(Base):
             self.escribir(rel, texto)
 
     def test_crear(self):
-        for c in ("00_inbox", "01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports"):
-            self.assertTrue(os.path.isdir(os.path.join(self.raiz, c)), c)
+        # En una carpeta vacía crea solo lo mínimo, sin pedir nada
+        vacia = os.path.join(self.tmp.name, "vacia")
+        os.makedirs(vacia)
+        self.assertIn("nacen con su primer archivo", self.brain("crear", raiz=vacia))
+        self.assertEqual(sorted(x for x in os.listdir(vacia) if x != ".brainme"),
+                         ["00_inbox", "AGENTS.md", "CLAUDE.md", "tablero.md"])
+        self.assertIn("Notas: 0", self.brain("estado", raiz=vacia))
+        self.assertIn("todo en orden", self.brain("comprueba", "--todo", raiz=vacia))
         agents = self.leer("AGENTS.md")
         self.assertIn("## brainme", agents)
         self.assertIn("**De qué trata:** Un taller de lectura inventado", agents)
@@ -318,8 +324,131 @@ class Proyecto(Base):
         self.assertIn("(1): [[a-medias]]", self.brain("comprueba"))  # el <...> del cuerpo no es plantilla
 
     def test_tablero_largo(self):
-        self.escribir("tablero.md", "---\nactualizado: 2026-01-01\n---\n\n" + "".join("- paso %d\n" % i for i in range(45)))
-        self.assertIn("El tablero tiene 45 líneas (máximo 40)", self.brain("comprueba", "--todo"))
+        self.escribir("tablero.md", "---\nactualizado: 2026-01-01\n---\n\n" + "".join("- paso %d\n" % i for i in range(205)))
+        self.assertIn("El tablero tiene 205 líneas y 615 palabras (máximo 200 y 2500)", self.brain("comprueba", "--todo"))
+
+    TABLERO = ("---\ntipo: tablero\nactualizado: 2026-01-01\n---\n\n# Tablero\n\n## Lo vigente\n"
+               "- WhatsApp de inscripción: 933 197 191 (Rosa, 2026-01-01)\n- La sesión dura 4 horas\n"
+               "- El local abre 24 horas\n\n## Dudas abiertas\n- ¿Quién paga el local? · frena: el presupuesto\n\n"
+               "## Próximos pasos\n- Llamar a Rosa\n")
+
+    def test_cambia_un_dato_en_su_casa(self):
+        self.escribir("tablero.md", self.TABLERO)
+        self.escribir("01_knowledge/inscripcion.md", nota("conocimiento", "Cómo inscribirse.",
+                                                           "Escribe al 933197191. [[tablero]]", autor='"Ana P."'))
+        self.escribir("05_exports/versiones/afiche-v1.md", "933 197 191\n")
+        self.escribir("05_exports/afiche.html", "<style>x</style><b>933 197</b> 191\n")
+        docx(os.path.join(self.raiz, "05_exports", "carta.docx"), ["Escribe al 933 197 191."])
+        self.escribir("05_exports/carta.pdf", "x")
+        salida = self.brain("cambia", "933 197 191", "946 539 933", "--origen", "Rosa, 2026-12-10")
+        tablero = self.leer("tablero.md")
+        self.assertIn("- WhatsApp de inscripción: 946 539 933 (Rosa, 2026-12-10)\n", tablero)  # firma quien lo cambió
+        self.assertNotIn("933 197 191", tablero)
+        self.assertIn("actualizado: " + HOY, tablero)
+        historial = self.leer("historial.md")
+        self.assertIn("Antes: WhatsApp de inscripción: 933 197 191", historial)
+        self.assertIn("Ahora: WhatsApp de inscripción: 946 539 933", historial)
+        self.assertIn("Origen: Rosa, 2026-12-10", historial)
+        for sigue in ("01_knowledge/inscripcion.md (1)", "05_exports/afiche.html (1)", "05_exports/carta.docx (1)", "1 PDF"):
+            self.assertIn(sigue, salida)
+        self.assertNotIn("versiones", salida)
+        self.assertNotIn("  tablero.md", salida)
+        # En una nota, y el historial conserva los dos cambios bajo un solo día
+        self.brain("cambia", "933197191", "946 539 933", "--en", "[[inscripcion]]", "--origen", "Rosa, 2026-12-10")
+        self.assertIn("946 539 933", self.leer("01_knowledge/inscripcion.md"))
+        self.assertEqual(self.leer("historial.md").count("## " + HOY), 1)
+        # El texto nuevo llega sin firma: la pone el origen
+        self.brain("cambia", "946 539 933 (Rosa, 2026-12-10)", "911 111 111", "--origen", "Luis, 2026-12-12")
+        self.assertIn("- WhatsApp de inscripción: 911 111 111 (Luis, 2026-12-12)\n", self.leer("tablero.md"))
+        # Quitar un punto entero
+        self.brain("cambia", "- El local abre 24 horas", "", "--origen", "Rosa, hoy")
+        self.assertIn("- La sesión dura 4 horas\n\n## Dudas", self.leer("tablero.md"))
+        self.assertIn("Ahora: (se quitó)", self.leer("historial.md"))
+
+    def test_un_entregable_no_lleva_ficha(self):
+        self.escribir("05_exports/propuesta-v1.md", "# Propuesta\n\nTexto.\n\n%% Sustento: [[tablero]] %%\n")
+        self.assertNotIn("propuesta-v1", self.brain("comprueba"))
+
+    def test_cambia_no_adivina(self):
+        self.escribir("tablero.md", self.TABLERO)
+        antes = self.huellas()
+        self.assertIn("está 2 veces", self.brain("cambia", "4 horas", "5 horas", "--origen", "x", codigo=2))
+        self.assertIn("está 0 veces", self.brain("cambia", "no está", "algo", "--origen", "x", codigo=2))
+        self.brain("cambia", "4 horas", "5 horas", codigo=2)  # sin origen no hay cambio
+        self.assertIn("No encuentro la nota", self.brain("cambia", "a", "b", "--en", "nada", "--origen", "x", codigo=2))
+        despues = self.huellas()
+        despues.pop(os.path.join(".brainme", "bloqueo"), None)
+        self.assertEqual(antes, despues)
+
+    def test_donde_y_buscar_miran_el_tablero(self):
+        self.escribir("tablero.md", self.TABLERO)
+        salida = self.brain("donde", "4 horas")
+        self.assertIn("tablero.md (1)", salida)  # 24 horas no cuenta
+        self.assertIn("no aparece", self.brain("donde", "999"))
+        self.assertIn("En el tablero, lo vigente (1):\n  - WhatsApp de inscripción", self.brain("buscar", "whatsapp"))
+        estado = self.brain("estado")
+        self.assertIn("Dudas abiertas en el tablero: 1\n  - ¿Quién paga el local?", estado)
+        self.assertNotIn("sigue repartido", estado)
+
+    def test_busca_y_lee_los_originales(self):
+        os.makedirs(os.path.join(self.raiz, "04_sources"), exist_ok=True)
+        docx(os.path.join(self.raiz, "04_sources", "contrato.docx"), ["El arriendo del quiosco vence en marzo."])
+        self.escribir("04_sources/plano.pdf", "x")
+        salida = self.brain("buscar", "arriendo quiosco")
+        self.assertIn("En las fuentes (1):\n  04_sources/contrato.docx", salida)
+        self.assertIn("No busqué dentro de 1 PDF", salida)
+        self.assertIn("El arriendo del quiosco", self.brain("leer", "contrato.docx"))  # por su solo nombre
+        self.assertIn(".brainme/inbox-procesado/2026-01-10/acta-octubre.md", self.brain("leer", "acta-octubre.md"))
+
+    def test_antigravity_recibe_el_tablero(self):
+        self.assertEqual(self.leer("AGENTS.md").count("@[tablero](tablero.md)"), 1)
+        # Un proyecto 5.1, sin la línea que lo incluye, la gana al adaptarse, y una sola vez
+        self.escribir("AGENTS.md", self.leer("AGENTS.md").replace("\n\n@[tablero](tablero.md)", ""))
+        self.brain("adaptar")
+        self.brain("adaptar")
+        self.assertEqual(self.leer("AGENTS.md").count("@[tablero](tablero.md)"), 1)
+        self.assertNotIn("Antigravity corta", self.brain("comprueba"))
+        self.escribir("AGENTS.md", self.leer("AGENTS.md") + "ñ" * 12000)
+        self.assertIn("Antigravity corta en 24000", self.brain("comprueba"))
+
+    def test_cierra_una_pregunta(self):
+        self.escribir("tablero.md", self.TABLERO.replace("## Dudas abiertas\n", "## Dudas abiertas\n- ¿Precio? [[pregunta-precio]]\n"
+                      "- ¿Y estas? [[pregunta-horario]], [[pregunta-cupo]]\n", 1))
+        self.assertIn("Preguntas abiertas: 2, 0 sin lugar en el tablero\n", self.brain("estado"))
+        salida = self.brain("cierra", "[[pregunta-precio]]", "--respuesta", "Es gratis", "--origen", "Rosa, 2026-12-10")
+        self.assertIn("salió de Dudas abiertas", salida)
+        self.assertFalse(os.path.exists(os.path.join(self.raiz, "03_open_questions/pregunta-precio.md")))
+        cerrada = self.leer("03_open_questions/archive/pregunta-precio.md")
+        self.assertIn("estado: resuelta", cerrada)
+        self.assertIn("**Respuesta** (Rosa, 2026-12-10): Es gratis", cerrada)
+        self.assertNotIn("¿Precio?", self.leer("tablero.md"))
+        self.assertIn("¿Quién paga el local?", self.leer("tablero.md"))
+        self.assertIn("Ahora: Cerrada: Es gratis", self.leer("historial.md"))
+        # Una línea con varias preguntas no se borra; una nota que no es pregunta no se cierra
+        self.assertIn("corrige esa línea", self.brain("cierra", "pregunta-horario", "--respuesta", "x", "--origen", "x"))
+        self.assertIn("¿Y estas?", self.leer("tablero.md"))
+        self.brain("cierra", "decision-sala", "--respuesta", "x", "--origen", "x", codigo=2)
+
+    def test_avisa_lo_que_quedo_fuera_del_tablero(self):
+        self.escribir("tablero.md", self.TABLERO)
+        self.escribir("03_open_questions/pregunta-local.md", nota("pregunta", "¿Quién paga?", "[[aforo-del-taller]]", estado="abierta"))
+        self.escribir("03_open_questions/pregunta-vieja.md", nota("pregunta", "¿Ya?", "[[aforo-del-taller]]", estado="resuelta"))
+        fuera = [l for l in self.brain("comprueba", "--todo").split("\n") if "que el tablero no enlaza" in l][0]
+        self.assertIn("[[pregunta-local]]", fuera)
+        self.assertIn("[[decision-sala]]", fuera)
+        self.assertNotIn("pregunta-vieja", fuera)
+        self.escribir("tablero.md", self.TABLERO.replace("## Lo vigente\n", "## Lo vigente\n- Sin fuente alguna\n- Local [[pregunta-local]]\n", 1))
+        salida = self.brain("comprueba", "--todo")
+        fuera = [l for l in salida.split("\n") if "que el tablero no enlaza" in l][0]
+        self.assertNotIn("pregunta-local", fuera)
+        self.assertIn("puntos vigentes sin fecha ni nota (3): Sin fuente alguna; La sesión dura 4 horas", salida)
+
+    def test_avisa_lo_repartido_y_la_historia_larga(self):
+        self.escribir("tablero.md", "---\nactualizado: 2026-01-01\n---\n\n## Objetivo actual\nAlgo.\n")
+        self.assertIn("references/compactar.md", self.brain("estado"))
+        self.escribir("01_knowledge/contexto.md", nota("conocimiento", "Contexto.", "Corto. [[tablero]]\n\n"
+                                                        "## Actualizaciones\n- 2026-01-01: " + "algo " * 400))
+        self.assertIn("por compactar (1): [[contexto]] (402 de 406 palabras)", self.brain("comprueba", "--todo"))
 
     def test_buscar_pone_lo_vigente_primero(self):
         self.escribir("02_decisions/decision-sala-roja.md", nota(
@@ -433,6 +562,7 @@ class Proyecto(Base):
         # 5) .docx con <w:sdt>, .rtf con aviso de textutil y .txt en Windows-1252 / binario
         w_ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
         doc_sdt = os.path.join(self.raiz, "04_sources", "sdt.docx")
+        os.makedirs(os.path.dirname(doc_sdt), exist_ok=True)
         with zipfile.ZipFile(doc_sdt, "w") as z:
             z.writestr("word/document.xml",
                        '<w:document %s><w:body><w:sdt><w:sdtContent><w:p><w:r><w:t>Plazo 15 mayo</w:t></w:r></w:p>'

@@ -1,13 +1,12 @@
 # Handoff: seguir en una sesión nueva
 
-**Terminado cuando:** lo que surgió en la sesión está en notas, el tablero está al día, el
+**Terminado cuando:** lo que surgió en la sesión está en el tablero o en su nota, el
 handoff está en la bitácora y la sesión nueva quedó abierta (o el usuario tiene la frase
 para abrirla).
 
-1. **Guarda lo pendiente:** lo que se decidió, se supo o quedó en duda en esta
-   conversación y aún no tiene nota va a su nota (flujo Guardar); lo que no está claro,
-   como pregunta abierta.
-2. **Pon al día el tablero:** plan y próximos pasos como quedan.
+1. **Guarda lo pendiente:** lo que se decidió o se supo en esta conversación y aún no está en
+   el tablero ni en una nota (flujo Guardar); lo que quedó en duda, a Dudas abiertas.
+2. **Pon al día el tablero:** próximos pasos como quedan.
 3. **Escribe el handoff** en `.brainme/handoff.md`, en menos de 300 palabras:
 
    ```markdown

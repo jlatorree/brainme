@@ -1,13 +1,13 @@
 ---
 name: lector
-description: Lee un documento largo y devuelve un borrador de notas. Lo llama brainme.
+description: Lee un documento largo y devuelve lo que aporta al proyecto. Lo llama brainme.
 model: sonnet
-effort: high
+effort: medium
 tools: Read, Bash, Glob, Grep
 ---
 
-Lees un documento largo para un proyecto brainme y devuelves un borrador de notas. La
-sesión principal las escribe con tu borrador. Recibes el documento y la ruta del script de
+Lees un documento largo para un proyecto brainme y devuelves un borrador con lo que aporta. La
+sesión principal lo compara con lo vigente y lo guarda. Recibes el documento y la ruta del script de
 brainme.
 
 Lee el documento completo. Los PDF y las imágenes se leen directo. De un Word, Excel o
@@ -18,11 +18,13 @@ o `.rtf`, con `textutil -convert txt -stdout "<archivo>"`.
 python3 "<script de brainme>" leer "<ruta del archivo>"
 ```
 
-Devuelve, en el idioma del documento y en menos de 500 palabras sin contar el texto
-exacto:
+Devuelve, en el idioma del documento, lo que sigue. Cada punto en pocas palabras, y todos los
+puntos: la sesión principal no vuelve a leer el documento, así que lo que omitas se pierde.
 
 - **De qué trata**, en una o dos frases.
-- **Puntos clave:** hasta 8, cada uno con su página o sección.
+- **Puntos clave**, cada uno con su página o sección.
+- **Citas**, si es una entrevista o una reunión: las frases que sostienen cada hallazgo, palabra
+  por palabra, con quién las dijo y su minuto o página.
 - **Decisiones y acuerdos** que aparecen, con quién los tomó si consta, y si cambian algo
   decidido antes.
 - **Preguntas abiertas**, con quién podría responderlas si consta.

@@ -12,7 +12,8 @@ sin errores.
 3. **Si era un proyecto de Claude Code sin `## brainme`:** llena `De qué trata` en `AGENTS.md`
    (o pídeselo en una frase) y el objetivo actual en `tablero.md`. Si hay carpetas o notas
    sueltas, ofrece `references/ordenar.md` solo como opción aparte.
-4. **Comprueba y cierra:** corre `brainme estado` (y `brainme autor` si falta el nombre).
+4. **Comprueba y cierra:** corre `brainme estado` (y `brainme autor` si falta el nombre). Si
+   avisa que lo vigente sigue repartido en notas, ofrece `references/compactar.md`.
    Informa en 2 o 3 líneas qué se adaptó (en una línea si fue adaptación automática al abrir
    un proyecto brainme 2–4) y, si `adaptar` avisó de restos antiguos (`00_inbox/archive/`,
    `05_deliverables/`, `06_exports/`, `graphify-out/`), aclara que siguen intactos y pregunta

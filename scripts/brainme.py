@@ -2,11 +2,13 @@
 """brainme: la herramienta del skill. Lee el proyecto y escribe solo lo indispensable.
 
 Comandos (se corren desde la raíz del proyecto):
-  crear       carpetas, tablero, AGENTS.md y CLAUDE.md de un proyecto, o de una carpeta multiproyecto
+  crear       lo mínimo de un proyecto (inbox, tablero, AGENTS.md y CLAUDE.md), o una carpeta multiproyecto
   adaptar     adapta un proyecto o multiproyecto de Claude Code (o versiones anteriores) a brainme 5
   autor       quién trabaja en este computador, para firmar la bitácora
   estado      para ponerse al día: inbox, preguntas, decisiones, tablero y última sesión
-  buscar      notas que hablan de algo, sin importar tildes ni plurales
+  cambia      reemplaza un dato en el tablero, lo anota en historial.md y dice dónde sigue el anterior
+  donde       en qué notas y entregables aparece un valor, también dentro de Word, Excel y PowerPoint
+  buscar      lo que el tablero y las notas dicen de algo, sin importar tildes ni plurales
   leer        notas completas con sus enlaces, y el texto de Word, Excel o PowerPoint
   inbox       lo que hay en 00_inbox/ y el origen que llevará lo que salga de cada archivo
   procesado   saca del inbox un archivo ya procesado, sin escribir encima de otro
@@ -15,7 +17,8 @@ Comandos (se corren desde la raíz del proyecto):
   bitacora    agrega o muestra entradas de bitacora.md, también los handoffs
   ordenar     pone en la estructura una carpeta con avance previo (scripts/ordenar.py)
 
-Solo lee y escribe dentro del proyecto. No mueve ni reescribe notas, salvo `ordenar mover` y
+Solo lee y escribe dentro del proyecto. No mueve ni reescribe notas, salvo `cambia`, que reemplaza un
+dato y guarda el anterior, `ordenar mover` y
 `ordenar deshacer`, que mueven archivos con un plan aprobado y corrigen sus enlaces, y
 `ordenar resumenes --poner`, que agrega los resúmenes que faltan. Usa solo
 la biblioteca estándar de Python (3.9 o superior).
@@ -40,9 +43,9 @@ try:
 except ImportError:  # sin fcntl (Windows) no hay bloqueo entre agentes
     fcntl = None
 
-VERSION = "5.1.0"
+VERSION = "5.2.0"
 
-CARPETAS = ["00_inbox", "01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports"]
+INBOX = "00_inbox"  # la única carpeta con la que nace un proyecto; las demás aparecen con su primer archivo
 CARPETAS_NOTAS = ("01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports")
 # Nunca se recorren
 OCULTAS = {".git", ".obsidian", ".trash", ".claude", ".brainme", "graphify-out", "node_modules", ".claude-plugin"}
@@ -52,13 +55,14 @@ IGNORAR = {".ds_store", "icon\r", ".gitkeep"}
 OFFICE = (".docx", ".xlsx", ".pptx")
 TEXTO = {".md", ".txt", ".vtt", ".srt", ".html", ".htm", ".csv", ".json", ".eml"}
 
-BITACORA, TABLERO = "bitacora.md", "tablero.md"
+BITACORA, TABLERO, HISTORIAL = "bitacora.md", "tablero.md", "historial.md"
 # Las instrucciones del proyecto van en AGENTS.md, que leen Codex y Antigravity. CLAUDE.md solo lo
 # importa para Claude Code. Los proyectos de brainme 4 las tienen en CLAUDE.md: también se leen.
 AGENTS, CLAUDE = "AGENTS.md", "CLAUDE.md"
 PROCESADOS = os.path.join(".brainme", "inbox-procesado")
 JARDIN = os.path.join(".brainme", "jardin.json")  # {nota: huella de su texto al revisarla}
-MAX_TABLERO = 40  # líneas con texto
+MAX_TABLERO, MAX_PALABRAS_TABLERO = 200, 2500  # líneas con texto y palabras: se carga en cada sesión
+MAX_REGLAS = 24000  # bytes: Antigravity corta un AGENTS.md más largo, contando el tablero que incluye
 PROYECTOS = "proyectos"
 PLANTILLAS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
 
@@ -359,6 +363,8 @@ def leer_config():
     try:
         with open(ruta_config(), encoding="utf-8") as f:
             return json.load(f)
+    except PermissionError:  # la terminal aislada de Antigravity no deja leer ~/.config: firma la cuenta del Mac
+        return {"autor": nombre_del_sistema()}
     except (OSError, ValueError):
         return {}
 
@@ -495,11 +501,10 @@ def cmd_crear(args):
                   "(por ejemplo, %s/acme) y el contexto general es %s/." % (
                       PROYECTOS, PROYECTOS, PROYECTOS, os.path.basename(general)))
             sys.exit(2)
-    for c in CARPETAS:
-        os.makedirs(os.path.join(destino, c), exist_ok=True)
+    os.makedirs(os.path.join(destino, INBOX), exist_ok=True)
     if pasar_a_agents(destino, RE_PROYECTO):
         crear_tablero(destino)
-        print("Carpetas listas. %s ya tenía brainme: pasé su sección de CLAUDE.md a AGENTS.md, para que la lean "
+        print("%s ya tenía brainme: pasé su sección de CLAUDE.md a AGENTS.md, para que la lean "
               "Codex y Antigravity; CLAUDE.md la importa." % nombre)
         return
     ruta = os.path.join(destino, AGENTS)
@@ -507,7 +512,7 @@ def cmd_crear(args):
     if actual and RE_PROYECTO.search(actual):
         crear_tablero(destino)
         puente_claude(destino)
-        print("Carpetas listas. %s ya tenía AGENTS.md con brainme: lo dejé como estaba." % nombre)
+        print("%s ya tenía AGENTS.md con brainme: lo dejé como estaba." % nombre)
         return
     texto = plantilla(AGENTS, {"<Nombre del proyecto>": nombre, "<nombre de la carpeta>": nombre,
                                "<AAAA-MM-DD>": hoy(), "<versión>": VERSION})
@@ -526,10 +531,10 @@ def cmd_crear(args):
     escribir(ruta, texto)
     crear_tablero(destino)
     puente_claude(destino)
-    print("Creé %s: carpetas, tablero.md, AGENTS.md y CLAUDE.md%s." % (
+    print("Creé %s: 00_inbox/, tablero.md, AGENTS.md y CLAUDE.md%s. Las demás carpetas nacen con su primer archivo." % (
         os.path.relpath(destino, base) if base else nombre, ", con su ficha y el prefijo " + prefijo if ficha else ""))
     if not trata:
-        print("Falta «De qué trata» en AGENTS.md: pídeselo al usuario.")
+        print("Falta «De qué trata» en AGENTS.md: llénalo cuando el usuario lo cuente.")
 
 
 def puente_claude(destino, tablero=True):
@@ -551,7 +556,7 @@ def pasar_a_agents(destino, patron):
     if not m or patron.search(leer_texto(os.path.join(destino, AGENTS)) or ""):
         return False
     seccion = re.sub(r"^Lo vigente del proyecto está en su tablero: @tablero\.md[ \t]*$",
-                     "Lo vigente del proyecto está en `tablero.md`: si no lo tienes cargado, léelo al empezar.",
+                     LINEA_TABLERO,
                      viejo[m.start():], flags=re.M)
     actual = leer_texto(os.path.join(destino, AGENTS)) or ""
     escribir(os.path.join(destino, AGENTS), (actual.rstrip("\n") + "\n\n" if actual.strip() else "") + seccion)
@@ -594,7 +599,10 @@ def crear_multi(raiz, trata, general):
 
 RE_IMPORT_CLAUDE = re.compile(r"^@([^\s`\"']+\.[A-Za-z0-9_-]+)[ \t]*$")
 RE_VERSION_LINEA = re.compile(r"(\*\*Versión:\*\*[ \t]*)(\d+\.\d+\.\d+)")
-LINEA_TABLERO = "Lo vigente del proyecto está en `tablero.md`: si no lo tienes cargado, léelo al empezar."
+# Antigravity incluye el tablero con @[...](...); Claude Code, desde CLAUDE.md; Codex lo lee por la frase.
+FRASE_TABLERO = "Lo vigente del proyecto está en `tablero.md`: si no lo tienes cargado, léelo al empezar."
+INCLUYE_TABLERO = "@[tablero](tablero.md)"
+LINEA_TABLERO = FRASE_TABLERO + "\n\n" + INCLUYE_TABLERO
 
 
 def _separar_claude(texto):
@@ -625,6 +633,8 @@ def _normalizar_agents(texto, multi=False, base_multi=None, destino=None, extras
     """Adapta las referencias de Claude Code a AGENTS.md (tablero, versión, espacio, puntero a la raíz)."""
     nuevo = re.sub(r"^Lo vigente del proyecto está en su tablero: @tablero\.md[ \t]*$",
                    LINEA_TABLERO, texto, flags=re.M)
+    if INCLUYE_TABLERO not in nuevo:
+        nuevo = nuevo.replace(FRASE_TABLERO, LINEA_TABLERO, 1)
     nuevo = RE_VERSION_LINEA.sub(r"\g<1>" + VERSION, nuevo)
     if multi:
         nuevo = re.sub(r"^## brainme · espacio[ \t]*$", "## brainme · multiproyecto", nuevo, flags=re.M)
@@ -726,7 +736,7 @@ def _adaptar_carpeta(destino, multi=False, base_multi=None, revisar_solo=False, 
         faltan_dirs = [PROYECTOS] if not os.path.isdir(os.path.join(destino, PROYECTOS)) else []
         falta_tablero = False
     else:
-        faltan_dirs = [c for c in CARPETAS if not os.path.isdir(os.path.join(destino, c))]
+        faltan_dirs = [INBOX] if not os.path.isdir(os.path.join(destino, INBOX)) else []
         falta_tablero = not os.path.exists(os.path.join(destino, TABLERO))
     if faltan_dirs:
         cambios.append("crear carpetas faltantes (%s)" % ", ".join(faltan_dirs))
@@ -815,12 +825,30 @@ def cmd_autor(args):
     cfg = leer_config()
     if args.nombre:
         cfg["autor"] = " ".join(args.nombre.split())
-        escribir(ruta_config(), json.dumps(cfg, ensure_ascii=False, indent=1))
+        try:
+            escribir(ruta_config(), json.dumps(cfg, ensure_ascii=False, indent=1))
+        except OSError:
+            print("No pude guardar el autor: este agente corre los comandos en una terminal aislada. Repite el comando "
+                  "pidiendo permiso para salir de ella; basta una vez por computador.")
+            sys.exit(2)
         print("Autor guardado en este computador: %s" % cfg["autor"])
     elif cfg.get("autor"):
         print("Autor: %s" % cfg["autor"])
     else:
-        print('Autor: no definido. Pregúntale su nombre al usuario y corre: brainme autor "Nombre"')
+        sugerido = nombre_del_sistema()
+        print('Autor: no definido. ' + (
+            'La cuenta de este computador es de "%s": corre brainme autor "%s" y dile al usuario que firmas así.'
+            % (sugerido, sugerido) if sugerido else
+            'Pregúntale su nombre al usuario y corre: brainme autor "Nombre"'))
+
+
+def nombre_del_sistema():
+    """El nombre completo de quien usa la cuenta, para no tener que preguntarlo."""
+    try:
+        import pwd
+        return pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+    except (ImportError, KeyError, AttributeError):
+        return ""
 
 
 # ------------------------------------------------------------------- estado
@@ -842,14 +870,17 @@ def ultima_entrada(raiz):
     return entradas[-1] if entradas else None
 
 
-def proximo_paso(raiz):
+def puntos_de(raiz, seccion):
+    """Los puntos de una sección del tablero, sin su viñeta."""
     tablero = leer_texto(os.path.join(raiz, TABLERO)) or ""
-    m = re.search(r"^## Próximos pasos[ \t]*\n(.*?)(?=^## |\Z)", tablero, re.M | re.S)
-    for linea in (m.group(1).split("\n") if m else []):
-        linea = re.sub(r"^\s*[-*]\s+(\[[ xX]\]\s+)?", "", linea)
-        if linea.strip() and not RE_PLACEHOLDER.search(linea):
-            return linea.strip()
-    return ""
+    m = re.search(r"^## %s[ \t]*\n(.*?)(?=^## |\Z)" % re.escape(seccion), tablero, re.M | re.S)
+    puntos = [re.sub(r"^[-*]\s+(\[[ xX]\]\s+)?", "", l).strip()
+              for l in (m.group(1).split("\n") if m else []) if not re.match(r"^\s+[-*]\s", l)]
+    return [x for x in puntos if x and not RE_PLACEHOLDER.search(x)]
+
+
+def proximo_paso(raiz):
+    return next(iter(puntos_de(raiz, "Próximos pasos")), "")
 
 
 def cmd_estado(args):
@@ -873,8 +904,16 @@ def cmd_estado(args):
     inbox = [r for r in p.archivos if r.startswith("00_inbox/")]
     print("Inbox sin procesar: %d%s" % (len(inbox), " -> " + ", ".join(r[9:] for r in inbox[:8]) +
                                         (" ..." if len(inbox) > 8 else "") if inbox else ""))
+    dudas = puntos_de(raiz, "Dudas abiertas")
+    if dudas:
+        print("Dudas abiertas en el tablero: %d" % len(dudas))
+        for d in dudas[:10]:
+            print("  - " + d[:200])
     abiertas = preguntas_abiertas(p)
-    print("Preguntas abiertas: %d" % len(abiertas))
+    total, sueltas = len(abiertas), {r for r in fuera_del_tablero(p)[0]}
+    if re.search(r"^## Lo vigente[ \t]*$", leer_texto(os.path.join(raiz, TABLERO)) or "", re.M):
+        abiertas = [x for x in abiertas if x[1] in sueltas]  # las que el tablero enlaza ya se vieron arriba
+    print("Preguntas abiertas: %d%s" % (total, "" if len(abiertas) == total else ", %d sin lugar en el tablero" % len(abiertas)))
     for prio, r, quien in abiertas[:10]:
         print("  %s%s%s" % ("[%s] " % prio if prio else "", wiki(r), " · puede responder: " + quien if quien else ""))
     if len(abiertas) > 10:
@@ -900,6 +939,8 @@ def cmd_estado(args):
     else:
         print("Tablero: actualizado %s%s" % (leer_fm(tablero).get("actualizado") or "sin fecha",
                                              " · por llenar: quedan campos <...>" if RE_PLACEHOLDER.search(cuerpo_de(tablero)) else ""))
+        if p.notas and not re.search(r"^## Lo vigente[ \t]*$", tablero, re.M):
+            print("Lo vigente sigue repartido en notas: ofrece reunirlo en el tablero (references/compactar.md).")
     ultima = ultima_entrada(raiz)
     print("Última sesión: %s" % ("%s %s · %s" % (ultima["fecha"], ultima["hora"], ultima["linea"][:200]) if ultima
                                  else "sin bitácora todavía"))
@@ -1001,7 +1042,8 @@ def revisar(p, notas, hoy=False):
     for r in notas:
         texto = p.texto(r)
         fm = leer_fm(texto)
-        if not resumen_de(fm):
+        entregable = r.startswith("05_exports/")  # lo lee otra persona: no lleva ficha interna
+        if not resumen_de(fm) and not entregable:
             malas["sin resumen"].append(r)
         ds = destinos(texto)
         faltan = sorted({d for d in ds if not p.existe(d)})
@@ -1016,7 +1058,7 @@ def revisar(p, notas, hoy=False):
             malas["con plantilla"].append(r)
         if p.prefijo and not nombre_nota(r).lower().startswith(p.prefijo.lower()):
             malas["sin el prefijo"].append(r)
-        if hoy and not valor(fm, "autor"):
+        if hoy and not entregable and not valor(fm, "autor"):
             malas["sin autor"].append(r)
         estado = valor(fm, "estado").lower()
         if r.startswith("02_decisions/"):
@@ -1061,10 +1103,42 @@ def problemas_de(p, notas, tope=20, hoy=False):
     if rotos_tablero:
         lineas.append("En el tablero, enlaces rotos: " + ", ".join("[[%s]]" % d for d in rotos_tablero))
     largo = sum(1 for l in cuerpo_de(tablero).split("\n") if l.strip())
-    if largo > MAX_TABLERO:  # se carga en cada sesión: lo que sobra ocupa contexto y se sigue peor
-        lineas.append("El tablero tiene %d líneas (máximo %d): baja el detalle a su nota y deja el enlace."
-                      % (largo, MAX_TABLERO))
+    palabras = len(cuerpo_de(tablero).split())
+    if largo > MAX_TABLERO or palabras > MAX_PALABRAS_TABLERO:
+        lineas.append("El tablero tiene %d líneas y %d palabras (máximo %d y %d): pasa el detalle de su tema más "
+                      "largo a una nota y deja la conclusión con el enlace."
+                      % (largo, palabras, MAX_TABLERO, MAX_PALABRAS_TABLERO))
+    reglas = leer_texto(os.path.join(p.raiz, AGENTS)) or ""
+    pesa = len((reglas + (tablero if INCLUYE_TABLERO in reglas else "")).encode("utf-8"))
+    if pesa > MAX_REGLAS:
+        lineas.append("AGENTS.md y el tablero suman %d bytes y Antigravity corta en %d: acorta el más largo." % (pesa, MAX_REGLAS))
     return lineas
+
+
+def con_historia_larga(p):
+    """Notas donde ## Actualizaciones pesa más que lo que la nota dice hoy: (palabras de historia, total, nota)."""
+    salida = []
+    for r in p.notas:
+        m = re.search(r"^## Actualizaciones[ \t]*\n(.*?)(?=^## |\Z)", p.texto(r), re.M | re.S)
+        historia, total = len(m.group(1).split()) if m else 0, len(cuerpo_de(p.texto(r)).split())
+        if historia > 300 and historia * 2 > total and not archivada(r):
+            salida.append((historia, total, r))
+    return sorted(salida, reverse=True)
+
+
+def fuera_del_tablero(p):
+    """Lo que un tablero con ## Lo vigente deja sin lugar: (decisiones y preguntas vigentes que no enlaza,
+    puntos de Lo vigente sin fecha ni nota)."""
+    tablero = leer_texto(os.path.join(p.raiz, TABLERO)) or ""
+    if not re.search(r"^## Lo vigente[ \t]*$", tablero, re.M):
+        return [], []
+    enlazadas = {clave(x.strip().rsplit("/", 1)[-1]) for x in re.findall(r"\[\[([^\]|#]+)", tablero)}
+    notas = [r for r in p.notas if r[:2] in ("02", "03") and not archivada(r) and r not in p.reemplazos()
+             and valor(leer_fm(p.texto(r)), "estado").lower() not in ("revertida", "resuelta")
+             and clave(r.rsplit("/", 1)[-1][:-3]) not in enlazadas]
+    puntos = [x for x in puntos_de(p.raiz, "Lo vigente")
+              if not x.startswith("#") and not re.search(r"\d{4}-\d{2}-\d{2}|\[\[", x)]
+    return notas, puntos
 
 
 def duplicados(p, notas):
@@ -1087,6 +1161,15 @@ def cmd_comprueba(args):
         if pares:
             lineas.append("Posibles duplicados (%d): %s" % (len(pares), "; ".join(
                 "%s y %s" % (wiki(a), wiki(b)) for a, b in pares[:15])))
+        largas = con_historia_larga(p)
+        if largas:
+            lineas.append("Con más historia que contenido vigente, por compactar (%d): %s" % (len(largas), "; ".join(
+                "%s (%d de %d palabras)" % (wiki(r), h, n) for h, n, r in largas[:10])))
+        notas, puntos = fuera_del_tablero(p)
+        if notas:
+            lineas.append("Decisiones y preguntas vigentes que el tablero no enlaza (%d): %s" % (len(notas), lista(notas, 30)))
+        if puntos:
+            lineas.append("En el tablero, puntos vigentes sin fecha ni nota (%d): %s" % (len(puntos), "; ".join(x[:80] for x in puntos[:15])))
         supuestos = [r for r in p.notas if not archivada(r) and (leer_fm(p.texto(r)).get("certeza") or "").lower() == "supuesto"]
         if supuestos:
             lineas.append("Supuestos, por si ya se confirmaron (%d): %s" % (len(supuestos), lista(supuestos, 15)))
@@ -1109,6 +1192,7 @@ VACIAS = {"de", "del", "la", "las", "el", "los", "en", "y", "o", "a", "al", "por
           "nos", "le", "fue", "cuanto", "cuanta", "cuantos", "cuantas", "quienes", "sabemos", "dice", "dicen",
           "tenemos", "va", "van", "ser", "esta", "estan", "mas", "pero", "sin"}
 MAX_BUSCAR = 12
+MAX_ORIGINALES = 5  # por carpeta: son apoyo, lo vigente ya salió arriba
 
 
 def raiz_de_palabra(w):
@@ -1216,12 +1300,17 @@ def buscar_una(p, patrones, tope):
         r.startswith("02_decisions/") and valor(leer_fm(p.texto(r)), "estado").lower() == "revertida")}
     halladas = buscar_en(p.notas, p.texto, patrones, atras)
     todas = [h for h in halladas if h[0] == n]
+    minimo = min(2, n)
+    del_tablero = lineas_que_hablan(p.raiz, TABLERO, patrones, minimo)
+    if del_tablero:
+        print("En el tablero, lo vigente (%d):" % len(del_tablero))
+        for l in del_tablero[:tope]:
+            print("  - " + l[:400])
     if not halladas:
         print("Ninguna nota habla de: %s." % ", ".join(r for r, _ in patrones))
     mostrar("Notas con todas las palabras", todas, p.texto, patrones, tope, reemplazos)
     if len(todas) < 5:
         mostrar("Con algunas de las palabras", [h for h in halladas if h[0] < n], p.texto, patrones, tope, reemplazos)
-    minimo = min(2, n)
     if p.general:
         pg = Proyecto(p.general)
         reemp_g = pg.reemplazos()
@@ -1230,24 +1319,232 @@ def buscar_una(p, patrones, tope):
         mostrar("En el contexto general (%s/)" % os.path.basename(p.general),
                 [h for h in buscar_en(pg.notas, pg.texto, patrones, atras_g) if h[0] >= minimo],
                 pg.texto, patrones, 6, reemp_g)
-    for titulo, carpeta in (("En el inbox, sin procesar", "00_inbox"), ("Originales ya procesados", PROCESADOS)):
+    pdf = 0
+    for titulo, carpeta in (("En el inbox, sin procesar", "00_inbox"), ("Originales ya procesados", PROCESADOS),
+                            ("En las fuentes", "04_sources")):
         hallados = []
         for d, _, archivos in os.walk(os.path.join(p.raiz, carpeta)):
             for a in sorted(archivos):
-                texto = leer_texto(os.path.join(d, a)) if os.path.splitext(a)[1].lower() in TEXTO else None
+                texto = texto_buscable(os.path.join(d, a))
+                pdf += a.lower().endswith(".pdf")
                 llano = plano(texto) if texto else ""  # una vez por archivo, no una por palabra buscada
                 tiene = sum(1 for _, pat in patrones if pat.search(llano))
-                if tiene >= minimo:
+                if tiene >= max(minimo, n - 1):  # un original es largo: con menos palabras casi todos coinciden
                     hallados.append((tiene, os.path.relpath(os.path.join(d, a), p.raiz).replace(os.sep, "/"), texto))
         hallados.sort(key=lambda o: (-o[0], o[1]))
         if hallados:
             print("%s (%d):" % (titulo, len(hallados)))
-            for _, rel, texto in hallados[:tope]:
+            for _, rel, texto in hallados[:min(tope, MAX_ORIGINALES)]:
                 print("  %s\n      … %s" % (rel, linea_con(texto, patrones)))
-    lineas = [l.strip(" -") for l in (leer_texto(os.path.join(p.raiz, BITACORA)) or "").split("\n")
-              if sum(1 for _, pat in patrones if pat.search(plano(l))) >= minimo]
-    if lineas:
-        print("Bitácora (%d): %s" % (len(lineas), " / ".join(l[:160] for l in lineas[-3:])))
+    if pdf:
+        print("No busqué dentro de %d PDF del inbox y las fuentes: si la respuesta puede estar ahí, ábrelos." % pdf)
+    for titulo, archivo in (("Historial, lo que ya cambió", HISTORIAL), ("Bitácora", BITACORA)):
+        lineas = lineas_que_hablan(p.raiz, archivo, patrones, minimo)
+        if lineas:
+            print("%s (%d): %s" % (titulo, len(lineas), " / ".join(l[:160] for l in lineas[-3:])))
+
+
+def texto_buscable(ruta):
+    """El texto de un original (texto u Office); None si no se puede buscar en él."""
+    ext = os.path.splitext(ruta)[1].lower()
+    if ext in OFFICE and not os.path.basename(ruta).startswith("~$"):
+        return _leer_office(ruta, ext)[0]
+    return leer_texto(ruta) if ext in TEXTO else None
+
+
+def lineas_que_hablan(raiz, archivo, patrones, minimo):
+    return [l.strip(" -") for l in cuerpo_de(leer_texto(os.path.join(raiz, archivo)) or "").split("\n")
+            if not l.startswith("#") and sum(1 for _, pat in patrones if pat.search(plano(l))) >= minimo]
+
+
+# ---------------------------------------------------------- cambia y donde
+
+CABECERA_HISTORIAL = ("# Historial\n\nQué decía el proyecto y qué dice ahora: cada dato que cambió, con su origen. "
+                      "Lo vigente está en el tablero. Lo más reciente va al final.\n")
+
+
+def patron_literal(valor_):
+    """El valor tal cual, sin importar tildes, mayúsculas ni saltos de línea; en un número, tampoco los espacios
+    (946 539 933 es 946539933). «4 horas» no aparece en «24 horas»."""
+    partes = [re.escape(x) for x in plano(valor_).split()]
+    union = r"[\s.\-]*" if re.fullmatch(r"[\d\s]+", valor_.strip()) else r"\s+"
+    return re.compile(r"(?<!\w)(?<!\d[.,])" + union.join(partes) + r"(?!\w)(?![.,]\d)")
+
+
+def buscar_valor(p, valor_):
+    """(notas, entregables, PDF que no se pueden mirar) donde sigue apareciendo un valor. Cada hallazgo es
+    (ruta, veces, línea). Quedan fuera lo archivado, las versiones anteriores, los originales y el historial."""
+    patron = patron_literal(valor_)
+    en_notas, en_entregables, pdf = [], [], 0
+    for r in p.archivos:
+        partes = r.split("/")
+        ext = os.path.splitext(r)[1].lower()
+        if archivada(r) or APARTE & set(partes) or partes[0] in (INBOX, "04_sources", BITACORA, HISTORIAL):
+            continue
+        entregable = partes[0] == "05_exports"
+        if ext == ".pdf" and entregable:
+            pdf += 1
+        if not (r.endswith(".md") or entregable and (ext in OFFICE or ext in TEXTO)):
+            continue
+        if ext in OFFICE:
+            texto = _leer_office(os.path.join(p.raiz, r), ext)[0] or ""
+        else:
+            texto = p.texto(r)
+            if ext in (".html", ".htm"):
+                texto = re.sub(r"<(script|style)\b.*?</\1>|<[^>]+>", " ", texto, flags=re.S | re.I)
+        veces = len(patron.findall(plano(texto)))
+        if veces:
+            linea = next((l for l in texto.split("\n") if patron.search(plano(l))), "")
+            linea = re.sub(r"\s+", " ", linea).strip(" -*>|")
+            (en_entregables if entregable else en_notas).append((r, veces, linea[:160]))
+    return en_notas, en_entregables, pdf
+
+
+def mostrar_donde(p, valor_, tope=25):
+    en_notas, en_entregables, pdf = buscar_valor(p, valor_)
+    for titulo, halladas in (("En el tablero y las notas", en_notas), ("En los entregables", en_entregables)):
+        if halladas:
+            print("%s, «%s» aparece en %s:" % (titulo, valor_, cuantos(len(halladas), "archivo", "archivos")))
+            for r, veces, linea in halladas[:tope]:
+                print("  %s (%d): %s" % (r, veces, linea))
+            if len(halladas) > tope:
+                print("  ... y %d más" % (len(halladas) - tope))
+    if not en_notas and not en_entregables:
+        print("«%s» no aparece en el tablero, las notas ni los entregables." % valor_)
+    if pdf:
+        print("No puedo mirar dentro de %s de 05_exports/." % cuantos(pdf, "PDF", "PDF"))
+
+
+def cmd_donde(args):
+    mostrar_donde(Proyecto(args.raiz), " ".join(" ".join(args.valor).split()))
+
+
+def anotar_historial(raiz, args, autor, rel, antes, ahora):
+    """Agrega a historial.md qué decía y qué dice. Se llama con el bloqueo tomado."""
+    ruta = os.path.join(raiz, HISTORIAL)
+    historial = leer_texto(ruta) or CABECERA_HISTORIAL
+    dias = [m.group(1) for m in map(RE_DIA.match, historial.split("\n")) if m]
+    if not dias or dias[-1] != hoy():
+        historial = historial.rstrip("\n") + "\n\n## %s\n" % hoy()
+    agente = agente_de(args)
+    escribir(ruta, historial.rstrip("\n") + "\n\n- %s, %s, en [[%s]]\n  - Antes: %s\n  - Ahora: %s\n  - Origen: %s\n" % (
+        datetime.datetime.now().strftime("%H:%M"), autor + (" con " + agente if agente else ""),
+        nombre_nota(rel), re.sub(r"^[-*] ", "", antes), re.sub(r"^[-*] ", "", ahora), " ".join(args.origen.split())))
+
+
+def cmd_cierra(args):
+    """Cierra una duda: su nota pasa a resuelta, con la respuesta, en archive/, y sale de Dudas abiertas."""
+    raiz = os.path.abspath(args.raiz)
+    autor = leer_config().get("autor")
+    if not autor:
+        print("Falta el autor: corre brainme autor.")
+        sys.exit(2)
+    p = Proyecto(raiz)
+    rel = _resolver_nota(p, args.pregunta.strip().strip("[]"))
+    if not rel or not rel.startswith("03_open_questions/") or archivada(rel):
+        print("No encuentro esa pregunta abierta en 03_open_questions/: %s. Una duda sin nota se quita del tablero con "
+              "brainme cambia \"<la duda>\" \"\"." % args.pregunta)
+        sys.exit(2)
+    nombre, respuesta = nombre_nota(rel), " ".join(args.respuesta.split())
+    destino = "03_open_questions/archive/" + os.path.basename(rel)
+    if os.path.exists(os.path.join(raiz, destino)):
+        print("Ya hay una nota con ese nombre en %s: no cerré nada." % destino)
+        sys.exit(2)
+    with bloqueo(raiz):
+        texto = leer_texto(os.path.join(raiz, rel))
+        m = re.match(r"---\n(.*?)\n---\n", texto, re.S)
+        fm, cuerpo = (m.group(1), texto[m.end():]) if m else ("tipo: pregunta", texto)
+        fm, n = re.subn(r"^estado:.*$", "estado: resuelta", fm, count=1, flags=re.M)
+        if not n:
+            fm += "\nestado: resuelta"
+        bloque = "**Respuesta** (%s): %s\n" % (" ".join(args.origen.split()), respuesta)
+        titulo = re.match(r"\s*# .*\n", cuerpo)
+        corte = titulo.end() if titulo else 0
+        cuerpo = cuerpo[:corte] + "\n" + bloque + "\n" + cuerpo[corte:].lstrip("\n")
+        ruta_t = os.path.join(raiz, TABLERO)
+        tablero = leer_texto(ruta_t) or ""
+        s = re.search(r"^## Dudas abiertas[ \t]*\n(.*?)(?=^## |\Z)", tablero, re.M | re.S)
+        suyas = [l for l in (s.group(1).split("\n") if s else []) if "[[%s]]" % nombre in l]
+        solas = [l for l in suyas if len(re.findall(r"\[\[pregunta-", l)) == 1]
+        anotar_historial(raiz, args, autor, destino, " ".join((solas[0] if solas else "- " + nombre).split()),
+                         "Cerrada: " + respuesta)
+        os.makedirs(os.path.join(raiz, os.path.dirname(destino)), exist_ok=True)
+        escribir(os.path.join(raiz, destino), "---\n%s\n---\n%s" % (fm, cuerpo))
+        os.remove(os.path.join(raiz, rel))
+        if solas:
+            dudas = "\n".join(l for l in s.group(1).split("\n") if l not in solas)
+            tablero = tablero[:s.start(1)] + dudas + tablero[s.end(1):]
+            escribir(ruta_t, re.sub(r"\A(---\n(?:.*\n)*?actualizado:).*", r"\g<1> " + hoy(), tablero, count=1))
+    print("Cerré [[%s]]: quedó en %s con su respuesta%s." % (
+        nombre, os.path.dirname(destino) + "/", " y salió de Dudas abiertas" if solas else ""))
+    if len(suyas) > len(solas):
+        print("Sigue nombrada en una duda del tablero junto a otras preguntas: corrige esa línea.")
+    print("Si la respuesta es algo que rige, agrégala a Lo vigente.")
+
+
+RE_FIRMA = re.compile(r"\([^()\n]*\d{4}-\d{2}-\d{2}[^()\n]*\)")
+
+
+def refirmar(linea, origen, previo):
+    """Un dato que cambia en Lo vigente lleva el quién y cuándo del cambio, no los del dato anterior."""
+    origen = " ".join(origen.split())
+    if not re.findall(r"^## (.+)", previo, re.M)[-1:] == ["Lo vigente"] or len(RE_FIRMA.findall(linea)) != 1:
+        return linea
+    if not re.search(r"\d{4}-\d{2}-\d{2}", origen):
+        origen += ", " + hoy()
+    return RE_FIRMA.sub(lambda _: "(%s)" % origen.replace("(", "").replace(")", ""), linea)
+
+
+def cmd_cambia(args):
+    """Reemplaza un dato en su única casa (el tablero o, con --en, una nota) y guarda el anterior en historial.md."""
+    raiz = os.path.abspath(args.raiz)
+    autor = leer_config().get("autor")
+    if not autor:
+        print("Falta el autor: corre brainme autor.")
+        sys.exit(2)
+    antes, ahora = args.antes.strip(), args.ahora.strip()
+    if not antes or antes == ahora:
+        print("Dime qué decía y qué dice ahora: brainme cambia \"<antes>\" \"<ahora>\" --origen \"<quién y cuándo>\"")
+        sys.exit(2)
+    p = Proyecto(raiz)
+    rel = TABLERO
+    if args.en and args.en.strip("[]") not in ("tablero", TABLERO):
+        rel = _resolver_nota(p, args.en.strip().strip("[]"))
+        if not rel:
+            print("No encuentro la nota %s." % args.en)
+            sys.exit(2)
+    ruta = os.path.join(raiz, rel)
+    with bloqueo(raiz):  # se relee con el bloqueo: otro agente pudo cambiarlo mientras tanto
+        texto = leer_texto(ruta) or ""
+        veces = texto.count(antes)
+        if veces != 1:
+            print("No cambié nada: «%s» está %s en %s%s" % (
+                antes, "%d veces" % veces if veces else "0 veces", rel,
+                ". Cópialo más largo, para que sea uno solo:" if veces else ". Cópialo tal como está escrito ahí."))
+            for l in [l for l in texto.split("\n") if antes in l][:8]:
+                print("  " + l.strip()[:200])
+            sys.exit(2)
+        i = texto.index(antes)
+        desde = texto.rfind("\n", 0, i) + 1
+        hasta = texto.find("\n", i + len(antes))
+        hasta = len(texto) if hasta < 0 else hasta
+        linea = " ".join(texto[desde:hasta].split())
+        if ahora and RE_FIRMA.search(antes) and not RE_FIRMA.search(ahora):
+            ahora += " " + RE_FIRMA.findall(antes)[-1]  # el texto nuevo llegó sin firma: conserva el lugar y se refirma
+        entera = texto[desde:i] + ahora + texto[i + len(antes):hasta]
+        if rel == TABLERO and not RE_FIRMA.search(args.ahora):
+            entera = refirmar(entera, args.origen, texto[:desde])
+        nueva = " ".join(entera.split())
+        if not ahora and not nueva.strip(" -*"):  # se quitó el punto entero
+            nueva, texto = "", texto[:desde] + texto[hasta + 1:]
+        else:
+            texto = texto[:desde] + entera + texto[hasta:]
+        if rel == TABLERO:
+            texto = re.sub(r"\A(---\n(?:.*\n)*?actualizado:).*", r"\g<1> " + hoy(), texto, count=1)
+        anotar_historial(raiz, args, autor, rel, linea, nueva or "(se quitó)")  # primero: si algo falla, no se pierde
+        escribir(ruta, texto)
+    print("Cambié %s y lo anoté en %s.\n  Antes: %s\n  Ahora: %s" % (rel, HISTORIAL, linea, nueva or "(se quitó)"))
+    mostrar_donde(Proyecto(raiz), " ".join((args.busca or antes).split()))
 
 
 # ------------------------------------------------------------------- jardín
@@ -1336,6 +1633,14 @@ def original_de(p, texto):
     return next((r for r in p.archivos if clave(r.rsplit("/", 1)[-1]) == nombre), "")
 
 
+def original_por_nombre(p, nombre):
+    """La ruta de un original por su solo nombre, como lo cita el tablero: el procesado más reciente o una fuente."""
+    base, hallados = os.path.join(p.raiz, PROCESADOS), []
+    for d, _, archivos in os.walk(base):
+        hallados += [os.path.relpath(os.path.join(d, a), p.raiz).replace(os.sep, "/") for a in archivos if clave(a) == clave(nombre)]
+    return max(hallados) if hallados else next((r for r in p.archivos if clave(r.rsplit("/", 1)[-1]) == clave(nombre)), "")
+
+
 def _resolver_nota(proy, objetivo):
     """Nota de proy para objetivo: por nombre si no trae ruta, o coincidencia exacta de ruta."""
     if "/" not in objetivo:
@@ -1385,6 +1690,8 @@ def cmd_leer(args):
                     originales.setdefault(orig_clave, []).append(wiki(rel))
             bloque = "=== %s%s\n\n%s\n\n%s\n" % (pref_titulo, rel, texto.strip(), "\n".join(pie))
         else:
+            if "/" not in objetivo and not os.path.isfile(os.path.join(p.raiz, objetivo)):
+                objetivo = original_por_nombre(p, objetivo) or objetivo
             ruta = os.path.realpath(os.path.join(p.raiz, objetivo))
             en_raiz = os.path.isfile(ruta) and ruta.startswith(raiz_real + os.sep)
             en_gen = False
@@ -1627,7 +1934,7 @@ def cmd_inbox(args):
         partes.append("%s, %s en total: %s" % (
             cuantos(len(cortos), "archivo corto", "archivos cortos"), cuantos(total, "palabra", "palabras"),
             ("léelo tú" if len(cortos) == 1 else "léelos tú") if total <= LECTURA_PROPIA else
-            "repártelos en %d subagentes que devuelven notas propuestas" % -(-total // LARGO)))
+            "repártelos en %d subagentes que devuelven un borrador" % -(-total // LARGO)))
     if partes:
         print("Lectura: " + "; ".join(partes) + ".")
 
@@ -1798,7 +2105,7 @@ def main():
     ap.add_argument("--version", action="version", version="brainme " + VERSION)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("crear", help="carpetas, tablero, AGENTS.md y CLAUDE.md")
+    s = sub.add_parser("crear", help="lo mínimo de un proyecto: inbox, tablero, AGENTS.md y CLAUDE.md")
     s.add_argument("carpeta", nargs="?", help="dentro de una carpeta multiproyecto, desde su raíz")
     s.add_argument("--trata", help="de qué trata, en una o dos frases")
     s.add_argument("--prefijo", help="prefijo de las notas de un proyecto de una carpeta multiproyecto")
@@ -1817,7 +2124,27 @@ def main():
 
     sub.add_parser("estado", help="para ponerse al día").set_defaults(fn=cmd_estado)
 
-    s = sub.add_parser("buscar", help="notas que hablan de algo")
+    s = sub.add_parser("cambia", help="reemplaza un dato, anota el anterior en historial.md y dice dónde sigue")
+    s.add_argument("antes", help="lo que dice hoy, tal como está escrito y una sola vez")
+    s.add_argument("ahora", help='lo que pasa a decir ("" para quitarlo)')
+    s.add_argument("--origen", required=True, help="quién lo dijo o qué documento, y cuándo")
+    s.add_argument("--en", metavar="NOTA", help="la nota que tiene el dato (por defecto, el tablero)")
+    s.add_argument("--busca", metavar="VALOR", help="el valor corto que hay que rastrear, si «antes» es una frase")
+    s.add_argument("--agente", help="quién trabajó con el autor (o BRAINME_AGENTE)")
+    s.set_defaults(fn=cmd_cambia)
+
+    s = sub.add_parser("cierra", help="cierra una pregunta con su respuesta y la saca de Dudas abiertas")
+    s.add_argument("pregunta", help="el nombre de su nota")
+    s.add_argument("--respuesta", required=True, help="la respuesta, en una línea")
+    s.add_argument("--origen", required=True, help="quién respondió y cuándo")
+    s.add_argument("--agente", help="quién trabajó con el autor (o BRAINME_AGENTE)")
+    s.set_defaults(fn=cmd_cierra)
+
+    s = sub.add_parser("donde", help="en qué notas y entregables aparece un valor")
+    s.add_argument("valor", nargs="+")
+    s.set_defaults(fn=cmd_donde)
+
+    s = sub.add_parser("buscar", help="lo que el tablero y las notas dicen de algo")
     s.add_argument("palabras", nargs="+")
     s.set_defaults(fn=cmd_buscar)
 

@@ -26,7 +26,7 @@ Usa siempre `brainme ordenar mover` para mover archivos (nunca `mv`).
      recibe un sufijo que los distinga (`ideas-cliente-a.md`).
    - La carpeta de origen se conserva como tag (`Cliente A/` agrega `cliente-a`), para no
      perder la agrupación que tenía el usuario.
-   - `docs/`, y `AGENTS.md`, `CLAUDE.md`, `README.md`, `tablero.md` y `bitacora.md` de la raíz,
+   - `docs/`, y `AGENTS.md`, `CLAUDE.md`, `README.md`, `tablero.md`, `historial.md` y `bitacora.md` de la raíz,
      se quedan.
 3. **Plan con un solo OK:** muestra una tabla por destino (cuántos archivos y ejemplos), los
    dudosos y los renombres por nombre repetido. Es la única confirmación que pides para mover.
