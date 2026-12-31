@@ -43,7 +43,7 @@ try:
 except ImportError:  # sin fcntl (Windows) no hay bloqueo entre agentes
     fcntl = None
 
-VERSION = "5.2.0"
+VERSION = "5.3.0"
 
 INBOX = "00_inbox"  # la única carpeta con la que nace un proyecto; las demás aparecen con su primer archivo
 CARPETAS_NOTAS = ("01_knowledge", "02_decisions", "03_open_questions", "04_sources", "05_exports")
@@ -1153,6 +1153,49 @@ def duplicados(p, notas):
     return pares
 
 
+RE_SUFIJO_VERSION = re.compile(r"[ _-]+v\d+$", re.I)
+VERSIONES = os.path.join(".brainme", "versiones")
+
+
+def copias_a_la_vista(p):
+    """Versiones anteriores que se ven en el proyecto: lo que hay en carpetas versiones/ y, en
+    05_exports, las piezas con el mismo nombre salvo el -v1, -v2 (todas menos la de número mayor)."""
+    archivos = listar(p.raiz)
+    viejas = [r for r in archivos if {"versiones", "_versiones"} & set(r.split("/")[:-1])]
+    piezas = {}
+    for r in archivos:
+        base, ext = os.path.splitext(r)
+        if r.startswith("05_exports/") and r not in viejas and not archivada(r):
+            piezas.setdefault((clave(RE_SUFIJO_VERSION.sub("", base)), ext.lower()), []).append(r)
+    for grupo in piezas.values():
+        grupo.sort(key=lambda r: int((re.findall(r"\d+", (RE_SUFIJO_VERSION.findall(os.path.splitext(r)[0]) or ["0"])[0]) or [0])[0]))
+        viejas += grupo[:-1]
+    return viejas
+
+
+def cmd_guarda_version(args):
+    """Deja una copia fechada en .brainme/versiones/ (con --mover, saca el archivo de la vista)."""
+    raiz = os.path.realpath(args.raiz)
+    rutas = []
+    for a in args.archivos:  # primero se validan todos: no se guarda a medias
+        ruta = os.path.realpath(a if os.path.isabs(a) else os.path.join(raiz, a))
+        if not ruta.startswith(raiz + os.sep) or not os.path.isfile(ruta):
+            sys.exit("No encontré %s dentro del proyecto. No guardé nada." % a)
+        rutas.append(ruta)
+    sello = datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    for ruta in rutas:
+        base, ext = os.path.splitext(os.path.relpath(ruta, raiz))
+        destino = os.path.join(raiz, VERSIONES, "%s--%s%s" % (base, sello, ext))
+        n = 1
+        while os.path.exists(destino):
+            n += 1
+            destino = os.path.join(raiz, VERSIONES, "%s--%s-%d%s" % (base, sello, n, ext))
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        (shutil.move if args.mover else shutil.copy2)(ruta, destino)
+        print("%s %s en %s" % ("Moví" if args.mover else "Copié", os.path.relpath(ruta, raiz),
+                               os.path.relpath(destino, raiz)))
+
+
 def cmd_comprueba(args):
     p = Proyecto(args.raiz)
     if args.todo:
@@ -1161,6 +1204,12 @@ def cmd_comprueba(args):
         if pares:
             lineas.append("Posibles duplicados (%d): %s" % (len(pares), "; ".join(
                 "%s y %s" % (wiki(a), wiki(b)) for a, b in pares[:15])))
+        viejas = copias_a_la_vista(p)
+        if viejas:
+            lineas.append("Versiones anteriores a la vista; con el OK del usuario, sácalas con "
+                          "`brainme guarda-version --mover <archivo>` (%d): %s%s" % (
+                              len(viejas), ", ".join(viejas[:30]),
+                              " y %d más" % (len(viejas) - 30) if len(viejas) > 30 else ""))
         largas = con_historia_larga(p)
         if largas:
             lineas.append("Con más historia que contenido vigente, por compactar (%d): %s" % (len(largas), "; ".join(
@@ -2159,6 +2208,11 @@ def main():
     s.add_argument("archivos", nargs="+")
     s.add_argument("--a", help="carpeta de destino, de 01 a 05 (por defecto, el archivo de originales)")
     s.set_defaults(fn=cmd_procesado)
+
+    s = sub.add_parser("guarda-version", help="copia un entregable a .brainme/versiones/ antes de cambiarlo")
+    s.add_argument("archivos", nargs="+", metavar="archivo")
+    s.add_argument("--mover", action="store_true", help="para una versión antigua que ya sobra")
+    s.set_defaults(fn=cmd_guarda_version)
 
     s = sub.add_parser("comprueba", help="lo escrito hoy, o todo el proyecto con --todo")
     s.add_argument("--todo", action="store_true")

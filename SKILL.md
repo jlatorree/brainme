@@ -42,9 +42,8 @@ repetirlos. El original completo (acta, PDF) queda aparte.
 terminar, dile al usuario que `python3 "<carpeta de este skill>/scripts/instalar.py"` deja
 el comando listo para Codex y Antigravity.
 
-El mismo proyecto puede trabajarse con Claude Code, Codex o Antigravity, uno tras otro o a
-la vez: todo lo compartido está en las notas, el tablero y la bitácora, nunca en la memoria de
-un agente.
+Claude Code, Codex y Antigravity comparten el proyecto: lo que otro agente deba saber va a
+las notas, el tablero o la bitácora.
 
 ## Flujos
 
@@ -86,7 +85,7 @@ queda otro texto vigente que diga lo contrario, o el usuario sabe cuál y decidi
      aplica en el momento: su mensaje es el OK.
    - **No:** agrégalo al tema que le toca en Lo vigente:
      `- <qué rige> (<quién>, <AAAA-MM-DD>)`, y si salió de un archivo, también su nombre:
-     `(Rosa, 2026-12-10, acta-octubre.md)`. Con él se vuelve a la fuente. Si necesita más
+     `(Rosa, 2026-12-10, acta-octubre.md)`. Si necesita más
      espacio, crea su nota con `templates/note.md` y deja en el tablero la conclusión con el enlace.
 2. **Lo que quedó con el valor anterior:** `cambia` lista dónde sigue. Mira la línea de cada
    uno, porque el mismo valor puede ser de otro dato. Corrige las notas en el
@@ -116,7 +115,7 @@ Una duda resuelta sale de esa sección y, si la respuesta rige, va a Lo vigente.
 
 **Terminado cuando:** cada dato crítico coincide palabra por palabra con su `## Texto exacto`
 o su original, se puede enviar tal como está salvo los datos que falten, quedó guardado en
-`05_exports/` con versión y pasó la revisión de `references/redaccion.md`.
+`05_exports/` y pasó, antes de mostrarlo, la revisión de `references/redaccion.md`.
 
 1. Los datos vigentes salen del tablero; el sustento, de las notas. Cada dato crítico (monto,
    plazo, requisito) se copia de su `## Texto exacto`, palabra por palabra; si la nota no lo
@@ -127,8 +126,6 @@ o su original, se puede enviar tal como está salvo los datos que falten, quedó
 3. El texto es para quien lo recibe. Lo que falta va entre corchetes; lo que supusiste o hay
    que confirmar, en tu mensaje, y en el texto solo si a quien lo lee le cambia algo. Lo que lo
    sustenta va al final en un comentario que Obsidian no muestra: `%% Sustento: [[tablero]] %%`.
-4. Va en `05_exports/` con su versión en el nombre (`informe-precios-v1.md`).
-5. Revísalo con `references/redaccion.md` antes de mostrarlo.
 
 ### Los demás, cada uno en su referencia: léela completa y síguela
 
@@ -204,5 +201,7 @@ Mover lo que ya existe se propone y espera el OK.
   ruta del script de brainme (en Claude Code, `brainme:lector`; en otro agente, un subagente
   que recibe el texto de `agents/lector.md` como instrucciones); devuelve lo que el
   documento dice y tú lo guardas. Si no puedes lanzar subagentes, haz tú ese trabajo con las mismas instrucciones.
+- **Un archivo por entregable,** sin número de versión (`informe-precios.md`): antes de
+  cambiarlo, `brainme guarda-version <archivo>`, y edítalo ahí mismo.
 - **Archivar, no borrar:** mueve notas obsoletas a `archive/` en vez de borrarlas; borra
   solo a pedido explícito del usuario.

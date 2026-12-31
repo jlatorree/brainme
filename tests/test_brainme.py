@@ -1006,5 +1006,44 @@ class Instalar(unittest.TestCase):
             self.assertIn("no es un enlace de brainme", correr())
 
 
+class Versiones(Base):
+    def poner(self, rel, texto):
+        ruta = os.path.join(self.raiz, rel)
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta, "w", encoding="utf-8") as f:
+            f.write(texto)
+        return ruta
+
+    def correr(self, *args):
+        return subprocess.run([sys.executable, SCRIPT] + list(args), cwd=self.raiz, capture_output=True, text=True)
+
+    def guardadas(self):
+        base = os.path.join(self.raiz, ".brainme", "versiones")
+        return sorted(os.path.join(d, a) for d, _, archivos in os.walk(base) for a in archivos)
+
+    def test_copia_queda_oculta_y_no_pisa_otra(self):
+        ruta = self.poner("05_exports/informe.md", "uno")
+        self.assertEqual(self.correr("guarda-version", "05_exports/informe.md").returncode, 0)
+        self.assertEqual(self.correr("guarda-version", "05_exports/informe.md").returncode, 0)
+        self.assertTrue(os.path.isfile(ruta))
+        self.assertEqual(len(self.guardadas()), 2)
+
+    def test_un_archivo_que_no_existe_no_guarda_nada(self):
+        self.poner("05_exports/informe.md", "uno")
+        r = self.correr("guarda-version", "05_exports/informe.md", "05_exports/otro.md")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.guardadas(), [])
+
+    def test_avisa_versiones_a_la_vista_y_mover_las_saca(self):
+        for rel in ("05_exports/carta-v9.docx", "05_exports/carta-v10.docx", "05_exports/versiones/carta-v8.docx"):
+            self.poner(rel, "x")
+        salida = self.correr("comprueba", "--todo").stdout
+        aviso = [l for l in salida.split("\n") if l.startswith("Versiones anteriores")][0]
+        self.assertIn("(2)", aviso)
+        self.assertNotIn("carta-v10", aviso)
+        self.correr("guarda-version", "--mover", "05_exports/carta-v9.docx", "05_exports/versiones/carta-v8.docx")
+        self.assertNotIn("Versiones anteriores", self.correr("comprueba", "--todo").stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

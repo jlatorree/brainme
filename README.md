@@ -133,7 +133,7 @@ bitacora.md          qué se hizo en cada sesión, quién y qué sigue
 | `SKILL.md` | El skill: flujos y cómo se escriben las notas. |
 | `references/` | Configurar, adaptar, compactar, inbox, jardín, ordenar, handoff, multiproyecto y redacción. |
 | `templates/` | Nota, tablero e instrucciones (`AGENTS.md`) de proyecto y de carpeta multiproyecto. |
-| `scripts/brainme.py` | Quince comandos: estado, cambia, cierra, donde, buscar, leer, inbox, procesado, comprueba, jardín, bitácora, autor, crear, adaptar y ordenar. Python 3, sin dependencias. Lee el proyecto y no mueve notas; solo `cambia` reemplaza un dato, y guarda el anterior, y `cierra` archiva una pregunta respondida. |
+| `scripts/brainme.py` | Dieciséis comandos: estado, cambia, cierra, donde, buscar, leer, inbox, procesado, comprueba, guarda-version, jardín, bitácora, autor, crear, adaptar y ordenar. Python 3, sin dependencias. Lee el proyecto y no mueve notas; solo `cambia` reemplaza un dato, y guarda el anterior, `cierra` archiva una pregunta respondida y `guarda-version` deja las versiones anteriores de un entregable en `.brainme/versiones/`, donde no estorban. |
 | `scripts/instalar.py` | Instala el skill en Codex y Antigravity. |
 | `scripts/ordenar.py` | Lo único que mueve archivos o les escribe: ordena una carpeta con avance previo según un plan aprobado, corrige los enlaces, permite deshacer y pone los resúmenes que faltan. |
 | `agents/lector.md` | Ayudante que lee documentos largos. |
